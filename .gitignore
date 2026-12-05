@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# TypeScript & build artifacts
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+.cache/
+
+# Local databases & runtime state
+data/local/
+data/local/**
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*-journal
+*-wal
+*-shm
+tmp/
+
+# Logs & unsanitized session transcripts
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.worklog/sessions/raw/
+.worklog/sessions/raw/**
+*.raw.jsonl
+*.unsanitized.*
+transcript.jsonl
+transcript_full.jsonl
+
+# Allow sanitized session evidence
+!.worklog/sessions/sanitized/
+!.worklog/sessions/sanitized/**
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
