@@ -1,0 +1,17 @@
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand">
+          <a href="/" class="brand-link">StackBridge</a>
+          <span class="brand-tag">TypeScript (Node.js) · Shared Learning Engine</span>
+        </div>
+        <nav class="main-nav" aria-label="Primary navigation">
+          <a href="/profile" class="nav-link <%= activeNav === 'profile' ? 'is-active' : '' %>">
+            1. Profile &amp; Goal
+          </a>
+          <a href="/gap" class="nav-link <%= activeNav === 'gap' ? 'is-active' : '' %>">
+            2. Gap Analysis
+          </a>
+        </nav>
+      </div>
+    </header>
+    <main class="container main-content">

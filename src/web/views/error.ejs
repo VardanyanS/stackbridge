@@ -1,0 +1,10 @@
+<%- include('partials/head', { pageTitle }) %>
+<%- include('partials/nav', { activeNav }) %>
+
+<section class="card empty-state">
+  <h1>Error <%= statusCode %></h1>
+  <p><%= message %></p>
+  <a href="/profile" class="btn btn-primary">Return to Profile &amp; Goal</a>
+</section>
+
+<%- include('partials/footer') %>

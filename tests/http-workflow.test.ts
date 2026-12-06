@@ -1,0 +1,488 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { Express } from 'express';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openDatabase } from '../src/db/sqlite.js';
+import { loadTaxonomyFromFile } from '../src/domain/taxonomy.js';
+import { createApp } from '../src/web/app.js';
+
+const catalog = loadTaxonomyFromFile(path.resolve(process.cwd(), 'skills.json'), true);
+const tempDirs: string[] = [];
+
+function createTempDbPath(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stackbridge-http-'));
+  tempDirs.push(dir);
+  return path.join(dir, 'http-test.db');
+}
+
+interface InjectedResponse {
+  status: number;
+  headers: http.OutgoingHttpHeaders;
+  text: string;
+}
+
+async function dispatch(
+  app: Express,
+  method: string,
+  urlPath: string,
+  options: { headers?: Record<string, string>; body?: string } = {}
+): Promise<InjectedResponse> {
+  return new Promise<InjectedResponse>((resolve, reject) => {
+    const reqSocket = new PassThrough() as unknown as http.IncomingMessage['socket'];
+    const req = new http.IncomingMessage(reqSocket);
+    req.method = method.toUpperCase();
+    req.url = urlPath;
+
+    const normalizedHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(options.headers ?? {})) {
+      normalizedHeaders[k.toLowerCase()] = v;
+    }
+
+    const bodyBuf = options.body ? Buffer.from(options.body, 'utf-8') : Buffer.alloc(0);
+    if (bodyBuf.length > 0 && !normalizedHeaders['content-length']) {
+      normalizedHeaders['content-length'] = String(bodyBuf.length);
+    }
+    req.headers = normalizedHeaders;
+
+    const res = new http.ServerResponse(req);
+    const chunks: Buffer[] = [];
+    const resSocket = new PassThrough();
+    resSocket.on('data', (chunk: Buffer) => chunks.push(chunk));
+    res.assignSocket(resSocket as unknown as http.IncomingMessage['socket']);
+
+    res.on('finish', () => {
+      const raw = Buffer.concat(chunks).toString('utf-8');
+      const headerEnd = raw.indexOf('\r\n\r\n');
+      const bodyText = headerEnd >= 0 ? raw.slice(headerEnd + 4) : raw;
+      resolve({
+        status: res.statusCode,
+        headers: res.getHeaders(),
+        text: bodyText
+      });
+    });
+
+    res.on('error', reject);
+
+    app(req, res);
+
+    if (bodyBuf.length > 0) {
+      req.push(bodyBuf);
+    }
+    req.push(null);
+  });
+}
+
+function extractSessionCookie(headers: http.OutgoingHttpHeaders): string {
+  const raw = headers['set-cookie'];
+  const list = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
+  for (const item of list) {
+    const match = item.match(/sb_session=([^;]+)/);
+    if (match) {
+      return `sb_session=${match[1]}`;
+    }
+  }
+  return '';
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('HTTP workflow, validation, isolation, and restart persistence', () => {
+  it('supports profile creation, gap editing, validation errors, isolation, and recovery', async () => {
+    const dbPath = createTempDbPath();
+    const db1 = openDatabase(dbPath);
+    const app1 = createApp({ db: db1, catalog });
+
+    try {
+      const healthRes = await dispatch(app1, 'GET', '/health');
+      expect(healthRes.status).toBe(200);
+      const healthJson = JSON.parse(healthRes.text) as { status: string; officialSkills: number };
+      expect(healthJson.status).toBe('ok');
+      expect(healthJson.officialSkills).toBe(100);
+
+      const searchRes = await dispatch(app1, 'GET', '/api/skills/search?q=Docker');
+      expect(searchRes.status).toBe(200);
+      const searchJson = JSON.parse(searchRes.text) as { skills: Array<{ id: string; name: string }> };
+      expect(searchJson.skills.some((s) => s.id === '13' && s.name === 'Docker')).toBe(true);
+
+      // User A creates a Backend Engineer profile via form POST
+      const formBody = new URLSearchParams();
+      formBody.append('displayLabel', 'DevOps To Backend');
+      formBody.append('specialization', 'backend');
+      formBody.append('experienceYears', '3');
+      formBody.append('experienceSummary', 'Platform scripting and containers');
+      formBody.append('goalType', 'new_stack');
+      formBody.append('goalPresetId', 'backend-ts-new-stack');
+      formBody.append('applyPreset', 'true');
+      formBody.append('goalDescription', 'Transition into TypeScript (Node.js) backend development');
+      formBody.append('existingSkillId', '26'); // TypeScript level 2 (target 3 -> insufficient)
+      formBody.append('existingSkillLevel', '2');
+      formBody.append('existingSkillYears', '1');
+      formBody.append('existingSkillId', '277'); // SQLite level 3 (target 2 -> satisfied)
+      formBody.append('existingSkillLevel', '3');
+      formBody.append('existingSkillYears', '2');
+
+      const createRes = await dispatch(app1, 'POST', '/profile', {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: formBody.toString()
+      });
+      expect(createRes.status).toBe(303);
+      expect(createRes.headers.location).toBe('/profile?saved=1');
+
+      const userACookie = extractSessionCookie(createRes.headers);
+      expect(userACookie).toMatch(/^sb_session=[a-f0-9]{48}$/);
+
+      // User B without User A's cookie is isolated
+      const isolatedJsonRes = await dispatch(app1, 'GET', '/gap', {
+        headers: { accept: 'application/json' }
+      });
+      expect(isolatedJsonRes.status).toBe(404);
+
+      const isolatedHtmlRes = await dispatch(app1, 'GET', '/gap');
+      expect(isolatedHtmlRes.status).toBe(200);
+      expect(isolatedHtmlRes.text).toContain('No Active Profile in This Session');
+
+      // User A adds Docker (#13) as a custom target skill
+      const addTargetRes = await dispatch(app1, 'POST', '/gap/targets/add', {
+        headers: {
+          cookie: userACookie,
+          'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+          skillId: '13',
+          targetLevel: '3',
+          rationale: 'Required for local service containers'
+        }).toString()
+      });
+      expect(addTargetRes.status).toBe(303);
+
+      // User A removes Express.js (#49)
+      const removeTargetRes = await dispatch(app1, 'POST', '/gap/targets/remove', {
+        headers: {
+          cookie: userACookie,
+          'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({ skillId: '49' }).toString()
+      });
+      expect(removeTargetRes.status).toBe(303);
+
+      // Invalid requests return 400
+      const invalidSkillRes = await dispatch(app1, 'POST', '/gap/targets/add', {
+        headers: {
+          cookie: userACookie,
+          accept: 'application/json',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ skillId: '999999', targetLevel: 3 })
+      });
+      expect(invalidSkillRes.status).toBe(400);
+
+      const invalidProfileRes = await dispatch(app1, 'POST', '/profile', {
+        headers: {
+          cookie: userACookie,
+          accept: 'application/json',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          displayLabel: 'X',
+          specialization: 'not_a_real_spec',
+          experienceYears: -5,
+          goalType: 'role',
+          goalDescription: 'ok'
+        })
+      });
+      expect(invalidProfileRes.status).toBe(400);
+
+      // Verify rendered HTML pages for User A
+      const profileHtmlRes = await dispatch(app1, 'GET', '/profile', {
+        headers: { cookie: userACookie }
+      });
+      expect(profileHtmlRes.status).toBe(200);
+      expect(profileHtmlRes.text).toContain('DevOps To Backend');
+      expect(profileHtmlRes.text).toContain('self-reported');
+
+      const gapHtmlRes = await dispatch(app1, 'GET', '/gap', {
+        headers: { cookie: userACookie }
+      });
+      expect(gapHtmlRes.status).toBe(200);
+      expect(gapHtmlRes.text).toContain('Docker');
+      expect(gapHtmlRes.text).toContain('Needs Improvement');
+      expect(gapHtmlRes.text).toContain('Satisfied');
+    } finally {
+      db1.close();
+    }
+  });
+
+  it('recovers full profile and edited gap state across application restarts with the same session cookie', async () => {
+    const dbPath = createTempDbPath();
+    let savedCookie = '';
+
+    const db1 = openDatabase(dbPath);
+    const app1 = createApp({ db: db1, catalog });
+    try {
+      const res = await dispatch(app1, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'ML Restart Check',
+          specialization: 'ml_engineering',
+          experienceYears: 5,
+          experienceSummary: 'Data pipelines',
+          goalType: 'role',
+          goalPresetId: 'ml-engineer-role',
+          goalDescription: 'Move into ML Engineering',
+          applyPreset: true,
+          existingSkills: [{ skillId: '75', level: 3, yearsExperience: 4 }]
+        })
+      });
+      expect(res.status).toBe(200);
+      savedCookie = extractSessionCookie(res.headers);
+      expect(savedCookie).toBeTruthy();
+    } finally {
+      db1.close();
+    }
+
+    const db2 = openDatabase(dbPath);
+    const app2 = createApp({ db: db2, catalog });
+    try {
+      const gapRes = await dispatch(app2, 'GET', '/gap', {
+        headers: { cookie: savedCookie, accept: 'application/json' }
+      });
+      expect(gapRes.status).toBe(200);
+      const gapJson = JSON.parse(gapRes.text) as {
+        analysis: { specialization: string; summary: { satisfiedCount: number; missingCount: number } };
+      };
+      expect(gapJson.analysis.specialization).toBe('ml_engineering');
+      expect(gapJson.analysis.summary.satisfiedCount).toBe(1);
+      expect(gapJson.analysis.summary.missingCount).toBeGreaterThan(0);
+    } finally {
+      db2.close();
+    }
+  });
+
+  it('B1-F01: rotates session token on recovery without colliding with active Profile A or leaking tokens', async () => {
+    const db = openDatabase(':memory:');
+    const app = createApp({ db, catalog });
+
+    try {
+      // Create Profile A
+      const resA = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'Owner Alpha',
+          specialization: 'backend',
+          experienceYears: 4,
+          experienceSummary: 'APIs',
+          goalType: 'role',
+          goalPresetId: 'backend-engineer-role',
+          goalDescription: 'Backend role',
+          applyPreset: true,
+          existingSkills: [{ skillId: '33', level: 3, yearsExperience: 3 }]
+        })
+      });
+      expect(resA.status).toBe(200);
+      const cookieA = extractSessionCookie(resA.headers);
+      expect(cookieA).toBeTruthy();
+
+      // JSON response must not expose recoveryCode or sessionToken
+      const jsonA = JSON.parse(resA.text) as { profile: Record<string, unknown> };
+      expect(jsonA.profile.recoveryCode).toBeUndefined();
+      expect(jsonA.profile.sessionToken).toBeUndefined();
+
+      // Create Profile B
+      const resB = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'Owner Beta',
+          specialization: 'devops',
+          experienceYears: 3,
+          experienceSummary: 'Infra',
+          goalType: 'role',
+          goalPresetId: 'devops-engineer-role',
+          goalDescription: 'DevOps role',
+          applyPreset: true,
+          existingSkills: [{ skillId: '13', level: 3, yearsExperience: 2 }]
+        })
+      });
+      expect(resB.status).toBe(200);
+      const cookieB = extractSessionCookie(resB.headers);
+      expect(cookieB).toBeTruthy();
+      expect(cookieB).not.toBe(cookieA);
+
+      // Read Profile B's recovery code from its own HTML /profile view
+      const htmlB = await dispatch(app, 'GET', '/profile', { headers: { cookie: cookieB } });
+      const recoveryMatch = htmlB.text.match(/SB-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}/);
+      expect(recoveryMatch).not.toBeNull();
+      const recoveryCodeB = recoveryMatch![0];
+
+      // Invalid recovery code from Session A must not set a cookie or alter Profile A
+      const badRecover = await dispatch(app, 'POST', '/profile/recover', {
+        headers: { cookie: cookieA, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ recoveryCode: 'SB-0000-0000-0000-0000' })
+      });
+      expect(badRecover.status).toBe(404);
+      expect(extractSessionCookie(badRecover.headers)).toBe('');
+      const checkAAfterBad = await dispatch(app, 'GET', '/profile', {
+        headers: { cookie: cookieA, accept: 'application/json' }
+      });
+      expect(checkAAfterBad.status).toBe(200);
+      expect(JSON.parse(checkAAfterBad.text).profile.displayLabel).toBe('Owner Alpha');
+
+      // Session A recovers Profile B -> succeeds, rotates token, leaves Profile A intact
+      const recoverRes = await dispatch(app, 'POST', '/profile/recover', {
+        headers: { cookie: cookieA, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ recoveryCode: recoveryCodeB })
+      });
+      expect(recoverRes.status).toBe(200);
+      const recoverJson = JSON.parse(recoverRes.text) as { profile: Record<string, unknown> };
+      expect(recoverJson.profile.displayLabel).toBe('Owner Beta');
+      expect(recoverJson.profile.recoveryCode).toBeUndefined();
+      expect(recoverJson.profile.sessionToken).toBeUndefined();
+
+      const rotatedCookieB = extractSessionCookie(recoverRes.headers);
+      expect(rotatedCookieB).toMatch(/^sb_session=[a-f0-9]{48}$/);
+      expect(rotatedCookieB).not.toBe(cookieA);
+      expect(rotatedCookieB).not.toBe(cookieB);
+
+      // Old cookie B is invalidated
+      const oldBCheck = await dispatch(app, 'GET', '/profile', {
+        headers: { cookie: cookieB, accept: 'application/json' }
+      });
+      expect(oldBCheck.status).toBe(404);
+
+      // Profile A remains completely preserved under cookie A
+      const preservedACheck = await dispatch(app, 'GET', '/profile', {
+        headers: { cookie: cookieA, accept: 'application/json' }
+      });
+      expect(preservedACheck.status).toBe(200);
+      expect(JSON.parse(preservedACheck.text).profile.displayLabel).toBe('Owner Alpha');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('B1-F02: rejects malformed non-array existingSkills in JSON without clearing saved skills', async () => {
+    const db = openDatabase(':memory:');
+    const app = createApp({ db, catalog });
+
+    try {
+      const createRes = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'JSON Guard User',
+          specialization: 'backend',
+          experienceYears: 3,
+          experienceSummary: 'Node services',
+          goalType: 'role',
+          goalPresetId: 'backend-engineer-role',
+          goalDescription: 'Backend role',
+          applyPreset: true,
+          existingSkills: [{ skillId: '26', level: 3, yearsExperience: 2 }]
+        })
+      });
+      expect(createRes.status).toBe(200);
+      const cookie = extractSessionCookie(createRes.headers);
+
+      for (const badSkills of ['TypeScript', 42, null, { skillId: '26' }]) {
+        const badRes = await dispatch(app, 'POST', '/profile', {
+          headers: { cookie, 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({
+            displayLabel: 'JSON Guard User',
+            specialization: 'backend',
+            experienceYears: 3,
+            experienceSummary: 'Node services',
+            goalType: 'role',
+            goalPresetId: 'backend-engineer-role',
+            goalDescription: 'Backend role',
+            applyPreset: true,
+            existingSkills: badSkills
+          })
+        });
+        expect(badRes.status).toBe(400);
+      }
+
+      // Persisted skills remain intact
+      const verifyRes = await dispatch(app, 'GET', '/profile', {
+        headers: { cookie, accept: 'application/json' }
+      });
+      expect(verifyRes.status).toBe(200);
+      const verifyJson = JSON.parse(verifyRes.text) as {
+        profile: { existingSkills: Array<{ skillId: string; level: number }> };
+      };
+      expect(verifyJson.profile.existingSkills).toHaveLength(1);
+      expect(verifyJson.profile.existingSkills[0]?.skillId).toBe('26');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('B1-F03 & B1-F04: renders custom preset placeholder on /gap and preserves safe form inputs on validation error', async () => {
+    const db = openDatabase(':memory:');
+    const app = createApp({ db, catalog });
+
+    try {
+      // B1-F04: validation error preserves non-sensitive submitted inputs
+      const badForm = new URLSearchParams();
+      badForm.append('displayLabel', 'Preserved Alias');
+      badForm.append('specialization', 'data_engineering');
+      badForm.append('experienceYears', '-3');
+      badForm.append('experienceSummary', 'Built ETL pipelines');
+      badForm.append('goalType', 'project');
+      badForm.append('goalDescription', 'Build a streaming data pipeline');
+      badForm.append('existingSkillId', '92');
+      badForm.append('existingSkillLevel', '3');
+      badForm.append('existingSkillYears', '2');
+
+      const badHtmlRes = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: badForm.toString()
+      });
+      expect(badHtmlRes.status).toBe(400);
+      expect(badHtmlRes.text).toContain('Preserved Alias');
+      expect(badHtmlRes.text).toContain('Built ETL pipelines');
+      expect(badHtmlRes.text).toContain('Build a streaming data pipeline');
+      expect(badHtmlRes.text).toContain('<option value="data_engineering" selected>');
+      expect(badHtmlRes.text).toContain('<option value="92" selected>');
+
+      // B1-F04: failed recovery does not repopulate the submitted recovery code
+      const badRecoverHtml = await dispatch(app, 'POST', '/profile/recover', {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ recoveryCode: 'SB-SECRET-TEST-9999-AAAA' }).toString()
+      });
+      expect(badRecoverHtml.status).toBe(404);
+      expect(badRecoverHtml.text).not.toContain('SB-SECRET-TEST-9999-AAAA');
+
+      // B1-F03: custom goal on /gap selects custom placeholder, not Machine Learning Engineer
+      const customRes = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'Custom Goal Builder',
+          specialization: 'custom',
+          experienceYears: 4,
+          experienceSummary: 'Mixed systems',
+          goalType: 'project',
+          goalPresetId: null,
+          goalDescription: 'Custom multi-domain service',
+          applyPreset: false,
+          existingSkills: [{ skillId: '75', level: 3, yearsExperience: 3 }]
+        })
+      });
+      expect(customRes.status).toBe(200);
+      const customCookie = extractSessionCookie(customRes.headers);
+
+      const gapHtml = await dispatch(app, 'GET', '/gap', { headers: { cookie: customCookie } });
+      expect(gapHtml.status).toBe(200);
+      expect(gapHtml.text).toContain('Custom goal (no preset active)');
+      expect(gapHtml.text).toMatch(/<option value="" selected disabled>\s*Custom goal \(no preset active\)/);
+      expect(gapHtml.text).not.toContain('<option value="ml-engineer-role" selected>');
+    } finally {
+      db.close();
+    }
+  });
+});

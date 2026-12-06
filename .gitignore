@@ -34,20 +34,21 @@ data/local/**
 *-shm
 tmp/
 
-# Logs & unsanitized session transcripts
+# Allow sanitized session evidence directory and clean exports
+!.worklog/sessions/sanitized/
+!.worklog/sessions/sanitized/**
+
+# Logs & unsanitized session transcripts (never trackable, even inside sanitized/)
 *.log
 npm-debug.log*
 pnpm-debug.log*
 .worklog/sessions/raw/
 .worklog/sessions/raw/**
-*.raw.jsonl
+*.raw.*
 *.unsanitized.*
+*transcript*.jsonl
 transcript.jsonl
 transcript_full.jsonl
-
-# Allow sanitized session evidence
-!.worklog/sessions/sanitized/
-!.worklog/sessions/sanitized/**
 
 # OS & editor clutter
 .DS_Store

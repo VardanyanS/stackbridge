@@ -1,0 +1,218 @@
+<%- include('partials/head', { pageTitle }) %>
+<%- include('partials/nav', { activeNav }) %>
+
+<section class="page-hero">
+  <div>
+    <h1>Skill Gap Analysis &amp; Target Editing</h1>
+    <p class="subtitle">
+      Deterministic comparison between your self-reported skills and target competencies across one shared engine.
+    </p>
+  </div>
+  <div class="hero-actions">
+    <a href="/profile" class="btn btn-secondary">&larr; Edit Profile &amp; Existing Skills</a>
+  </div>
+</section>
+
+<% if (errorMessage) { %>
+  <div class="alert alert-error" role="alert"><%= errorMessage %></div>
+<% } %>
+
+<% if (successMessage) { %>
+  <div class="alert alert-success" role="status"><%= successMessage %></div>
+<% } %>
+
+<% if (!profile || !analysis) { %>
+  <section class="card empty-state">
+    <h2>No Active Profile in This Session</h2>
+    <p>Create or recover a developer profile first to compute skill gaps and customize target competencies.</p>
+    <a href="/profile" class="btn btn-primary">Go to Profile &amp; Goal</a>
+  </section>
+<% } else { %>
+  <section class="summary-strip">
+    <div class="stat-card">
+      <div class="stat-label">Target Readiness</div>
+      <div class="stat-value"><%= analysis.summary.readinessPercent %>%</div>
+      <div class="stat-sub"><%= analysis.summary.totalTargets %> target skills</div>
+    </div>
+    <div class="stat-card stat-missing">
+      <div class="stat-label">Missing Skills</div>
+      <div class="stat-value"><%= analysis.summary.missingCount %></div>
+      <div class="stat-sub">Not yet reported</div>
+    </div>
+    <div class="stat-card stat-insufficient">
+      <div class="stat-label">Needs Improvement</div>
+      <div class="stat-value"><%= analysis.summary.insufficientCount %></div>
+      <div class="stat-sub">Below target level</div>
+    </div>
+    <div class="stat-card stat-satisfied">
+      <div class="stat-label">Satisfied</div>
+      <div class="stat-value"><%= analysis.summary.satisfiedCount %></div>
+      <div class="stat-sub">Meets or exceeds target</div>
+    </div>
+  </section>
+
+  <section class="card goal-banner">
+    <div class="goal-banner-info">
+      <span class="badge badge-official"><%= getSpecializationLabel(profile.specialization) %></span>
+      <span class="badge badge-muted">Goal: <%= profile.goalType %></span>
+      <% const activePreset = getPresetById(profile.goalPresetId); %>
+      <% if (activePreset) { %>
+        <span class="badge badge-muted">Preset: <%= activePreset.title %></span>
+      <% } %>
+      <h2><%= profile.displayLabel %></h2>
+      <p><%= profile.goalDescription %></p>
+    </div>
+    <form method="post" action="/gap/preset" class="preset-switch-form">
+      <label for="presetId">Switch / Apply Preset</label>
+      <div class="inline-controls">
+        <select id="presetId" name="presetId" required>
+          <option value="" <%= !profile.goalPresetId ? 'selected' : '' %> disabled>
+            <%= profile.goalPresetId ? '-- Choose a preset --' : 'Custom goal (no preset active)' %>
+          </option>
+          <% for (const preset of presets) { %>
+            <option value="<%= preset.id %>" <%= profile.goalPresetId === preset.id ? 'selected' : '' %>>
+              <%= preset.title %>
+            </option>
+          <% } %>
+        </select>
+        <button type="submit" class="btn btn-secondary btn-sm">Apply Preset</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="grid-two-col">
+    <section class="card">
+      <div class="section-header-inline">
+        <h2>Target Competencies &amp; Gap Breakdown</h2>
+        <span class="micro-note">Sorted by gap priority</span>
+      </div>
+
+      <% if (analysis.items.length === 0) { %>
+        <div class="empty-inline">
+          <p>No target competencies selected yet. Apply a goal preset above or add target skills on the right.</p>
+        </div>
+      <% } else { %>
+        <div class="gap-list">
+          <% for (const item of analysis.items) { %>
+            <article class="gap-item gap-status-<%= item.status %>">
+              <div class="gap-item-head">
+                <div>
+                  <div class="gap-title-row">
+                    <h3><%= item.skillName %></h3>
+                    <% if (item.status === 'missing') { %>
+                      <span class="badge badge-missing">Missing</span>
+                    <% } else if (item.status === 'insufficient') { %>
+                      <span class="badge badge-insufficient">Needs Improvement (+<%= item.levelDelta %>)</span>
+                    <% } else { %>
+                      <span class="badge badge-satisfied">Satisfied</span>
+                    <% } %>
+                    <% if (item.origin === 'official') { %>
+                      <span class="badge badge-official">Official #<%= item.officialId %></span>
+                    <% } else { %>
+                      <span class="badge badge-extension">App Extension</span>
+                    <% } %>
+                    <span class="badge badge-muted"><%= item.source === 'preset' ? 'Preset' : 'Custom' %></span>
+                  </div>
+                  <div class="taxonomy-line">
+                    Taxonomy: <%= item.taxonomyPath.join(' > ') %>
+                  </div>
+                </div>
+              </div>
+
+              <div class="level-compare">
+                <span><strong>Current:</strong> <%= item.currentLevelLabel %></span>
+                <span><strong>Target:</strong> <%= item.targetLevelLabel %></span>
+              </div>
+
+              <p class="gap-explanation"><%= item.explanation %></p>
+
+              <% if (item.unmetPrerequisites.length > 0) { %>
+                <div class="prereq-callout">
+                  <strong>Unmet application prerequisites:</strong>
+                  <%= item.unmetPrerequisites.map((p) => `${p.skillName} (need ${p.requiredLevel}/4, have ${p.currentLevel}/4)`).join(' · ') %>
+                </div>
+              <% } %>
+
+              <div class="gap-actions">
+                <form method="post" action="/gap/targets/update" class="inline-controls">
+                  <input type="hidden" name="skillId" value="<%= item.skillId %>" />
+                  <label class="sr-only" for="target-lvl-<%= item.skillId %>">Target level</label>
+                  <select id="target-lvl-<%= item.skillId %>" name="targetLevel">
+                    <% for (const lvl of proficiencyLevels) { %>
+                      <option value="<%= lvl.level %>" <%= item.targetLevel === lvl.level ? 'selected' : '' %>>
+                        Target: <%= lvl.level %> — <%= lvl.label %>
+                      </option>
+                    <% } %>
+                  </select>
+                  <button type="submit" class="btn btn-secondary btn-sm">Update Level</button>
+                </form>
+
+                <form method="post" action="/gap/targets/remove">
+                  <input type="hidden" name="skillId" value="<%= item.skillId %>" />
+                  <button type="submit" class="btn btn-ghost btn-sm">Remove Target</button>
+                </form>
+              </div>
+            </article>
+          <% } %>
+        </div>
+      <% } %>
+    </section>
+
+    <aside class="stack-aside">
+      <section class="card">
+        <h2>Add Target Skill</h2>
+        <p class="micro-note">
+          Search official <code>skills.json</code> entries or application extensions to add or override a target competency.
+        </p>
+        <form method="post" action="/gap/targets/add" class="stack-form">
+          <div class="form-row">
+            <label for="targetSkillSearch">Search Skills</label>
+            <input
+              id="targetSkillSearch"
+              type="search"
+              placeholder="Filter by name, ID, or taxonomy..."
+              data-skill-filter="#targetSkillId"
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="targetSkillId">Skill</label>
+            <select id="targetSkillId" name="skillId" required size="8" class="skill-listbox">
+              <% for (const skill of allSkills) { %>
+                <option value="<%= skill.id %>">
+                  <%= skill.name %> — <%= skill.taxonomyPath.join(' > ') %> (<%= skill.origin === 'official' ? '#' + skill.officialId : 'App Ext' %>)
+                </option>
+              <% } %>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="targetLevel">Target Proficiency</label>
+            <select id="targetLevel" name="targetLevel" required>
+              <% for (const lvl of proficiencyLevels) { %>
+                <option value="<%= lvl.level %>" <%= lvl.level === 3 ? 'selected' : '' %>>
+                  <%= lvl.level %> — <%= lvl.label %>
+                </option>
+              <% } %>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="rationale">Why this skill? (Optional)</label>
+            <input
+              id="rationale"
+              name="rationale"
+              type="text"
+              maxlength="300"
+              placeholder="e.g. Required for production service deployment"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary">Add to Target Goal</button>
+        </form>
+      </section>
+    </aside>
+  </div>
+<% } %>
+
+<%- include('partials/footer') %>

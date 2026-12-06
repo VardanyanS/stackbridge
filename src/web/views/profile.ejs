@@ -1,0 +1,286 @@
+<%- include('partials/head', { pageTitle }) %>
+<%- include('partials/nav', { activeNav }) %>
+
+<section class="page-hero">
+  <div>
+    <h1>Developer Profile &amp; Goal Configuration</h1>
+    <p class="subtitle">
+      Configure your specialization, self-reported skills, and target role, project, or new stack.
+      All profiles are persisted locally in SQLite and scoped to your browser session.
+    </p>
+  </div>
+  <% if (profile) { %>
+    <div class="hero-actions">
+      <a href="/gap" class="btn btn-primary">View Gap Analysis &rarr;</a>
+    </div>
+  <% } %>
+</section>
+
+<div class="notice notice-info">
+  <strong>Synthetic data only:</strong> Use an alias (no real emails, client data, or secrets).
+  All skill ratings below are recorded as <strong>self-reported</strong> proficiency levels (1–4).
+</div>
+
+<% if (errorMessage) { %>
+  <div class="alert alert-error" role="alert"><%= errorMessage %></div>
+<% } %>
+
+<% if (successMessage) { %>
+  <div class="alert alert-success" role="status"><%= successMessage %></div>
+<% } %>
+
+<% if (profile) { %>
+  <section class="card session-card">
+    <div class="session-summary">
+      <div>
+        <span class="badge badge-official">Active Session Profile</span>
+        <h2><%= profile.displayLabel %></h2>
+        <p class="muted">
+          <strong><%= getSpecializationLabel(profile.specialization) %></strong> ·
+          <%= profile.experienceYears %> yr(s) experience ·
+          Goal (<%= profile.goalType %>): <%= profile.goalDescription %>
+        </p>
+      </div>
+      <div class="recovery-box">
+        <div class="recovery-label">Private Recovery Code</div>
+        <code class="recovery-code"><%= profile.recoveryCode %></code>
+        <p class="micro-note">Save this code to recover your profile if browser cookies are cleared.</p>
+      </div>
+    </div>
+    <form method="post" action="/profile/reset-session" class="inline-form">
+      <button type="submit" class="btn btn-secondary btn-sm">Start New Empty Session</button>
+    </form>
+  </section>
+<% } %>
+
+<div class="grid-two-col">
+  <section class="card">
+    <h2><%= profile ? 'Edit Profile & Goal' : 'Create Developer Profile' %></h2>
+    <form method="post" action="/profile" class="stack-form">
+      <div class="form-row">
+        <label for="displayLabel">Synthetic Alias</label>
+        <input
+          id="displayLabel"
+          name="displayLabel"
+          type="text"
+          required
+          maxlength="60"
+          placeholder="e.g. Backend Builder 01"
+          value="<%= formValues.displayLabel %>"
+        />
+      </div>
+
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="specialization">Professional Specialization</label>
+          <select id="specialization" name="specialization" required>
+            <% for (const spec of specializations) { %>
+              <option value="<%= spec.id %>" <%= formValues.specialization === spec.id ? 'selected' : '' %>>
+                <%= spec.label %>
+              </option>
+            <% } %>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="experienceYears">Relevant Experience (Years)</label>
+          <input
+            id="experienceYears"
+            name="experienceYears"
+            type="number"
+            min="0"
+            max="60"
+            required
+            value="<%= formValues.experienceYears %>"
+          />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label for="experienceSummary">Relevant Experience Summary</label>
+        <textarea
+          id="experienceSummary"
+          name="experienceSummary"
+          rows="2"
+          maxlength="400"
+          placeholder="Brief summary of systems, stacks, or projects you have worked on"
+        ><%= formValues.experienceSummary %></textarea>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="goalType">Goal Type</label>
+          <select id="goalType" name="goalType" required>
+            <% for (const gt of goalTypes) { %>
+              <option value="<%= gt.id %>" <%= formValues.goalType === gt.id ? 'selected' : '' %>>
+                <%= gt.label %>
+              </option>
+            <% } %>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="goalPresetId">Goal Preset (Optional)</label>
+          <select id="goalPresetId" name="goalPresetId" data-preset-select>
+            <option value="">Custom goal (manual target selection)</option>
+            <% for (const preset of presets) { %>
+              <option
+                value="<%= preset.id %>"
+                data-spec="<%= preset.specialization %>"
+                data-goal-type="<%= preset.goalType %>"
+                data-summary="<%= preset.summary %>"
+                <%= formValues.goalPresetId === preset.id ? 'selected' : '' %>
+              >
+                <%= preset.title %>
+              </option>
+            <% } %>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row checkbox-row">
+        <input type="hidden" name="applyPreset" value="false" />
+        <label class="checkbox-label">
+          <input type="checkbox" name="applyPreset" value="true" <%= formValues.applyPreset ? 'checked' : '' %> />
+          <span>Populate / refresh preset target competencies when saving (keeps custom-added skills)</span>
+        </label>
+      </div>
+
+      <div class="form-row">
+        <label for="goalDescription">Goal Description</label>
+        <textarea
+          id="goalDescription"
+          name="goalDescription"
+          rows="2"
+          required
+          maxlength="400"
+          placeholder="Describe your target role, project, or stack transition"
+        ><%= formValues.goalDescription %></textarea>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="section-header-inline">
+        <div>
+          <h3>Existing Self-Reported Skills</h3>
+          <p class="micro-note">
+            Skills come from the official <code>skills.json</code> taxonomy and explicit application extensions.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="add-skill-row-btn">+ Add Skill</button>
+      </div>
+
+      <div class="form-row">
+        <label for="existingSkillFilter">Filter skill options</label>
+        <input
+          id="existingSkillFilter"
+          type="search"
+          placeholder="Search skills (e.g. Python, TypeScript, SQL, Docker)..."
+          data-skill-filter=".existing-skill-select"
+        />
+      </div>
+
+      <div id="existing-skills-list" class="skill-rows">
+        <% const rows = formValues.existingSkills.length > 0 ? formValues.existingSkills : [{ skillId: '', level: '2', yearsExperience: '1' }]; %>
+        <% for (const entry of rows) { %>
+          <div class="skill-row">
+            <select name="existingSkillId" class="existing-skill-select" aria-label="Skill">
+              <option value="">-- Select a skill --</option>
+              <% for (const skill of allSkills) { %>
+                <option value="<%= skill.id %>" <%= entry.skillId === skill.id ? 'selected' : '' %>>
+                  <%= skill.name %> (<%= skill.origin === 'official' ? '#' + skill.officialId : 'App Ext' %>)
+                </option>
+              <% } %>
+            </select>
+            <select name="existingSkillLevel" aria-label="Self-reported proficiency">
+              <% for (const lvl of proficiencyLevels) { %>
+                <option value="<%= lvl.level %>" <%= Number(entry.level) === lvl.level ? 'selected' : '' %>>
+                  <%= lvl.level %> — <%= lvl.label %> (Self-reported)
+                </option>
+              <% } %>
+            </select>
+            <input
+              name="existingSkillYears"
+              type="number"
+              min="0"
+              max="50"
+              step="0.5"
+              aria-label="Years with skill"
+              title="Years with skill"
+              value="<%= entry.yearsExperience %>"
+            />
+            <button type="button" class="btn btn-ghost btn-sm remove-skill-row" title="Remove row">Remove</button>
+          </div>
+        <% } %>
+      </div>
+
+      <template id="skill-row-template">
+        <div class="skill-row">
+          <select name="existingSkillId" class="existing-skill-select" aria-label="Skill">
+            <option value="">-- Select a skill --</option>
+            <% for (const skill of allSkills) { %>
+              <option value="<%= skill.id %>">
+                <%= skill.name %> (<%= skill.origin === 'official' ? '#' + skill.officialId : 'App Ext' %>)
+              </option>
+            <% } %>
+          </select>
+          <select name="existingSkillLevel" aria-label="Self-reported proficiency">
+            <% for (const lvl of proficiencyLevels) { %>
+              <option value="<%= lvl.level %>" <%= lvl.level === 2 ? 'selected' : '' %>>
+                <%= lvl.level %> — <%= lvl.label %> (Self-reported)
+              </option>
+            <% } %>
+          </select>
+          <input name="existingSkillYears" type="number" min="0" max="50" step="0.5" value="1" aria-label="Years with skill" />
+          <button type="button" class="btn btn-ghost btn-sm remove-skill-row" title="Remove row">Remove</button>
+        </div>
+      </template>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Save Profile &amp; Compute Gaps</button>
+        <% if (profile) { %>
+          <a href="/gap" class="btn btn-secondary">Open Gap Analysis</a>
+        <% } %>
+      </div>
+    </form>
+  </section>
+
+  <aside class="stack-aside">
+    <section class="card">
+      <h3>Recover Saved Profile</h3>
+      <p class="micro-note">
+        Returning in a new browser or after clearing cookies? Enter your private recovery code to restore your profile.
+      </p>
+      <form method="post" action="/profile/recover" class="stack-form">
+        <div class="form-row">
+          <label for="recoveryCode">Recovery Code</label>
+          <input
+            id="recoveryCode"
+            name="recoveryCode"
+            type="text"
+            required
+            placeholder="SB-XXXX-XXXX-XXXX-XXXX"
+          />
+        </div>
+        <button type="submit" class="btn btn-secondary">Recover Profile</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3>Taxonomy &amp; Proficiency Guide</h3>
+      <ul class="clean-list">
+        <li><strong>1 — Awareness:</strong> Conceptual familiarity only (self-reported).</li>
+        <li><strong>2 — Working:</strong> Can deliver tasks with docs/guidance (self-reported).</li>
+        <li><strong>3 — Proficient:</strong> Independent production delivery (self-reported).</li>
+        <li><strong>4 — Advanced:</strong> Deep architecture, debugging, mentoring (self-reported).</li>
+      </ul>
+      <p class="micro-note">
+        Official skill IDs come strictly from <code>skills.json</code>. Missing competencies outside the official file are tagged <code>App Ext</code>.
+      </p>
+    </section>
+  </aside>
+</div>
+
+<%- include('partials/footer') %>
