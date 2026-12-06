@@ -43,7 +43,78 @@ CREATE TABLE IF NOT EXISTS gap_snapshots (
   snapshot_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS learning_paths (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 1,
+  path_json TEXT NOT NULL,
+  last_change_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS learning_step_completions (
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  step_key TEXT NOT NULL,
+  skill_id TEXT NOT NULL,
+  skill_name TEXT NOT NULL,
+  target_level INTEGER NOT NULL CHECK (target_level BETWEEN 1 AND 4),
+  requirement_hash TEXT NOT NULL,
+  step_title TEXT NOT NULL,
+  completion_condition TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('completed', 'reopened')),
+  self_reported INTEGER NOT NULL DEFAULT 1,
+  completed_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, step_key, requirement_hash)
+);
 `;
+
+interface TableInfoRow {
+  name: string;
+  pk: number;
+}
+
+function migrateLearningStepCompletionsIdentity(db: SqliteDb): void {
+  const columns = db.prepare('PRAGMA table_info(learning_step_completions);').all() as unknown as TableInfoRow[];
+  const reqHashCol = columns.find((col) => col.name === 'requirement_hash');
+  if (!reqHashCol || reqHashCol.pk > 0) {
+    return;
+  }
+
+  // Upgrade legacy Build 2 schema from PRIMARY KEY (profile_id, step_key)
+  // to PRIMARY KEY (profile_id, step_key, requirement_hash) without data loss.
+  runInTransaction(db, () => {
+    db.exec(`
+      CREATE TABLE learning_step_completions_v2 (
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        step_key TEXT NOT NULL,
+        skill_id TEXT NOT NULL,
+        skill_name TEXT NOT NULL,
+        target_level INTEGER NOT NULL CHECK (target_level BETWEEN 1 AND 4),
+        requirement_hash TEXT NOT NULL,
+        step_title TEXT NOT NULL,
+        completion_condition TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('completed', 'reopened')),
+        self_reported INTEGER NOT NULL DEFAULT 1,
+        completed_at TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (profile_id, step_key, requirement_hash)
+      );
+      INSERT INTO learning_step_completions_v2 (
+        profile_id, step_key, skill_id, skill_name, target_level,
+        requirement_hash, step_title, completion_condition, status,
+        self_reported, completed_at, updated_at
+      )
+      SELECT
+        profile_id, step_key, skill_id, skill_name, target_level,
+        requirement_hash, step_title, completion_condition, status,
+        self_reported, completed_at, updated_at
+      FROM learning_step_completions;
+      DROP TABLE learning_step_completions;
+      ALTER TABLE learning_step_completions_v2 RENAME TO learning_step_completions;
+    `);
+  });
+}
 
 export function openDatabase(dbPath: string): SqliteDb {
   if (dbPath !== ':memory:') {
@@ -56,6 +127,7 @@ export function openDatabase(dbPath: string): SqliteDb {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   db.exec(SCHEMA_SQL);
+  migrateLearningStepCompletionsIdentity(db);
   return db;
 }
 

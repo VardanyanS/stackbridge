@@ -485,4 +485,141 @@ describe('HTTP workflow, validation, isolation, and restart persistence', () => 
       db.close();
     }
   });
+
+  it('M4-M5 HTTP workflow: renders /path, enforces blocking & stale revisions, tracks progress, and survives restarts', async () => {
+    const dbPath = createTempDbPath();
+    let userCookie = '';
+    let sqlStepKey = '';
+
+    const db1 = openDatabase(dbPath);
+    const app1 = createApp({ db: db1, catalog });
+
+    try {
+      // Create profile targeting PostgreSQL (14) with no existing SQL (92)
+      const createRes = await dispatch(app1, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'DB Path Builder',
+          specialization: 'backend',
+          experienceYears: 2,
+          experienceSummary: 'Python scripts',
+          goalType: 'project',
+          goalPresetId: null,
+          goalDescription: 'Build relational backend service',
+          applyPreset: false,
+          existingSkills: [],
+          targetCompetencies: [{ skillId: '14', targetLevel: 3, source: 'custom', rationale: 'Primary DB' }]
+        })
+      });
+      expect(createRes.status).toBe(200);
+      userCookie = extractSessionCookie(createRes.headers);
+
+      // Unauthenticated user cannot see /path
+      const anonPathJson = await dispatch(app1, 'GET', '/path', { headers: { accept: 'application/json' } });
+      expect(anonPathJson.status).toBe(404);
+
+      const anonPathHtml = await dispatch(app1, 'GET', '/path');
+      expect(anonPathHtml.status).toBe(200);
+      expect(anonPathHtml.text).toContain('No Active Profile in This Session');
+
+      // User A fetches /path JSON and HTML
+      const pathJsonRes = await dispatch(app1, 'GET', '/path', {
+        headers: { cookie: userCookie, accept: 'application/json' }
+      });
+      expect(pathJsonRes.status).toBe(200);
+      const pathData = JSON.parse(pathJsonRes.text) as {
+        learningPath: {
+          revision: number;
+          steps: Array<{ stepKey: string; skillId: string; state: string }>;
+          nextRecommendedStep: { stepKey: string } | null;
+        };
+      };
+      expect(pathData.learningPath.revision).toBe(1);
+      expect(pathData.learningPath.steps.map((s) => s.skillId)).toEqual(['92', '14']);
+      sqlStepKey = pathData.learningPath.steps[0]!.stepKey;
+      const pgStepKey = pathData.learningPath.steps[1]!.stepKey;
+      expect(pathData.learningPath.nextRecommendedStep?.stepKey).toBe(sqlStepKey);
+
+      const pathHtmlRes = await dispatch(app1, 'GET', '/path', { headers: { cookie: userCookie } });
+      expect(pathHtmlRes.status).toBe(200);
+      expect(pathHtmlRes.text).toContain('Learner-reported progress');
+      expect(pathHtmlRes.text).toContain('Required Prerequisite');
+      expect(pathHtmlRes.text).toContain('PostgreSQL');
+
+      // Completing blocked PostgreSQL step fails with 409
+      const blockedAttempt = await dispatch(app1, 'POST', '/path/steps/complete', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ stepKey: pgStepKey, expectedRevision: 1 })
+      });
+      expect(blockedAttempt.status).toBe(409);
+
+      // Stale revision fails with 409
+      const staleAttempt = await dispatch(app1, 'POST', '/path/steps/complete', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ stepKey: sqlStepKey, expectedRevision: 99 })
+      });
+      expect(staleAttempt.status).toBe(409);
+
+      // Unknown step key fails with 400
+      const unknownStepAttempt = await dispatch(app1, 'POST', '/path/steps/complete', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ stepKey: 'invalid@L2', expectedRevision: 1 })
+      });
+      expect(unknownStepAttempt.status).toBe(400);
+
+      // Complete SQL step via form POST -> redirects 303
+      const completeSqlRes = await dispatch(app1, 'POST', '/path/steps/complete', {
+        headers: { cookie: userCookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ stepKey: sqlStepKey, expectedRevision: '1' }).toString()
+      });
+      expect(completeSqlRes.status).toBe(303);
+      expect(completeSqlRes.headers.location).toBe('/path?completed=1');
+
+      // Add Docker (13) on /gap -> triggers revision 2 while preserving SQL completion
+      const addDockerRes = await dispatch(app1, 'POST', '/gap/targets/add', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ skillId: '13', targetLevel: 2, rationale: 'Containers' })
+      });
+      expect(addDockerRes.status).toBe(200);
+    } finally {
+      db1.close();
+    }
+
+    // Restart app against same SQLite DB -> verify revision 2, preserved SQL completion, and Docker addition
+    const db2 = openDatabase(dbPath);
+    const app2 = createApp({ db: db2, catalog });
+    try {
+      const reloadedRes = await dispatch(app2, 'GET', '/path', {
+        headers: { cookie: userCookie, accept: 'application/json' }
+      });
+      expect(reloadedRes.status).toBe(200);
+      const reloaded = JSON.parse(reloadedRes.text) as {
+        learningPath: {
+          revision: number;
+          progress: { completedSteps: number; totalSteps: number };
+          steps: Array<{ stepKey: string; skillId: string; state: string }>;
+          lastChange: { preservedCompletedCount: number };
+        };
+      };
+      expect(reloaded.learningPath.revision).toBe(2);
+      expect(reloaded.learningPath.progress.completedSteps).toBe(1);
+      expect(reloaded.learningPath.lastChange.preservedCompletedCount).toBe(1);
+      expect(reloaded.learningPath.steps.find((s) => s.stepKey === sqlStepKey)?.state).toBe('completed');
+      expect(reloaded.learningPath.steps.find((s) => s.skillId === '14')?.state).toBe('available');
+      expect(reloaded.learningPath.steps.find((s) => s.skillId === '13')?.state).toBe('available');
+
+      // Reopen SQL step via POST /path/steps/reopen
+      const reopenRes = await dispatch(app2, 'POST', '/path/steps/reopen', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ stepKey: sqlStepKey, expectedRevision: 2 })
+      });
+      expect(reopenRes.status).toBe(200);
+      const reopenJson = JSON.parse(reopenRes.text) as {
+        learningPath: { progress: { completedSteps: number } };
+      };
+      expect(reopenJson.learningPath.progress.completedSteps).toBe(0);
+    } finally {
+      db2.close();
+    }
+  });
 });

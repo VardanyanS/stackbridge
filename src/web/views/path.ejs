@@ -1,0 +1,288 @@
+<%- include('partials/head', { pageTitle }) %>
+<%- include('partials/nav', { activeNav }) %>
+
+<section class="page-hero">
+  <div>
+    <h1>Learning Path &amp; Progress Tracking</h1>
+    <p class="subtitle">
+      Prerequisite-ordered study sequence generated deterministically across one shared engine.
+    </p>
+  </div>
+  <div class="hero-actions">
+    <a href="/gap" class="btn btn-secondary">&larr; Edit Target Gaps</a>
+    <a href="/profile" class="btn btn-secondary">Edit Profile</a>
+  </div>
+</section>
+
+<div class="notice notice-info">
+  <strong>Learner-reported progress:</strong> Completing a step records a self-reported checkpoint in SQLite,
+  not verified professional mastery. Effort estimates are approximate planning guides.
+</div>
+
+<% if (errorMessage) { %>
+  <div class="alert alert-error" role="alert"><%= errorMessage %></div>
+<% } %>
+
+<% if (successMessage) { %>
+  <div class="alert alert-success" role="status"><%= successMessage %></div>
+<% } %>
+
+<% if (!profile || !pathView) { %>
+  <section class="card empty-state">
+    <h2>No Active Profile in This Session</h2>
+    <p>Create or recover a developer profile first to generate a prerequisite-ordered learning path.</p>
+    <a href="/profile" class="btn btn-primary">Go to Profile &amp; Goal</a>
+  </section>
+<% } else { %>
+  <section class="summary-strip">
+    <div class="stat-card">
+      <div class="stat-label">Path Progress</div>
+      <div class="stat-value"><%= pathView.progress.completionPercent %>%</div>
+      <div class="stat-sub">Revision #<%= pathView.revision %></div>
+    </div>
+    <div class="stat-card stat-satisfied">
+      <div class="stat-label">Completed Steps</div>
+      <div class="stat-value"><%= pathView.progress.completedSteps %></div>
+      <div class="stat-sub">Of <%= pathView.progress.totalSteps %> active step(s)</div>
+    </div>
+    <div class="stat-card stat-available">
+      <div class="stat-label">Available Now</div>
+      <div class="stat-value"><%= pathView.progress.availableSteps %></div>
+      <div class="stat-sub">Prerequisites satisfied</div>
+    </div>
+    <div class="stat-card stat-blocked">
+      <div class="stat-label">Blocked Steps</div>
+      <div class="stat-value"><%= pathView.progress.blockedSteps %></div>
+      <div class="stat-sub">Waiting on prerequisites</div>
+    </div>
+  </section>
+
+  <section class="card goal-banner">
+    <div class="goal-banner-info">
+      <span class="badge badge-official"><%= getSpecializationLabel(profile.specialization) %></span>
+      <span class="badge badge-muted">Goal: <%= profile.goalType %></span>
+      <% const activePreset = getPresetById(profile.goalPresetId); %>
+      <% if (activePreset) { %>
+        <span class="badge badge-muted">Preset: <%= activePreset.title %></span>
+      <% } %>
+      <h2><%= profile.displayLabel %></h2>
+      <p><%= profile.goalDescription %></p>
+    </div>
+    <form method="post" action="/path/recalculate" class="inline-form">
+      <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
+      <button type="submit" class="btn btn-secondary btn-sm">Recalculate Path</button>
+    </form>
+  </section>
+
+  <section class="card revision-card">
+    <div class="section-header-inline">
+      <h3>Path Revision &amp; Replanning Summary</h3>
+      <span class="badge badge-muted">Revision #<%= pathView.revision %></span>
+    </div>
+    <p class="revision-summary-text"><%= pathView.lastChange.summary %></p>
+    <% if (pathView.lastChange.addedSteps.length > 0 || pathView.lastChange.removedSteps.length > 0 || pathView.lastChange.materiallyChangedSteps.length > 0 || pathView.lastChange.reorderedSteps.length > 0) { %>
+      <ul class="clean-list revision-diff-list">
+        <% if (pathView.lastChange.addedSteps.length > 0) { %>
+          <li>
+            <strong>Added:</strong>
+            <%= pathView.lastChange.addedSteps.map((s) => `${s.skillName} (L${s.targetLevel})`).join(', ') %>
+          </li>
+        <% } %>
+        <% if (pathView.lastChange.removedSteps.length > 0) { %>
+          <li>
+            <strong>Removed from active path:</strong>
+            <%= pathView.lastChange.removedSteps.map((s) => `${s.skillName} (L${s.targetLevel})`).join(', ') %>
+          </li>
+        <% } %>
+        <% if (pathView.lastChange.materiallyChangedSteps.length > 0) { %>
+          <li>
+            <strong>Materially changed requirements:</strong>
+            <%= pathView.lastChange.materiallyChangedSteps.map((s) => `${s.skillName} (${s.previousStepKey} -> ${s.newStepKey})`).join(', ') %>
+          </li>
+        <% } %>
+        <% if (pathView.lastChange.reorderedSteps.length > 0) { %>
+          <li>
+            <strong>Reordered:</strong>
+            <%= pathView.lastChange.reorderedSteps.map((s) => `${s.skillName} (#${s.fromOrder} -> #${s.toOrder})`).join(', ') %>
+          </li>
+        <% } %>
+      </ul>
+    <% } %>
+  </section>
+
+  <% if (pathView.status === 'no_targets') { %>
+    <section class="card empty-state">
+      <h2>No Target Competencies Configured</h2>
+      <p>Add target skills or select a goal preset on the Gap Analysis page to generate an ordered learning path.</p>
+      <a href="/gap" class="btn btn-primary">Configure Target Competencies</a>
+    </section>
+  <% } else if (pathView.status === 'goal_satisfied') { %>
+    <section class="card next-step-card next-step-complete">
+      <span class="badge badge-satisfied">Goal Satisfied</span>
+      <h2>All Target Competencies Are Satisfied</h2>
+      <p>
+        Your self-reported skills already meet or exceed every target competency and prerequisite for this goal.
+        Add stretch competencies on the Gap Analysis page or switch to a new goal when ready.
+      </p>
+      <a href="/gap" class="btn btn-secondary btn-sm">Review Gap Analysis</a>
+    </section>
+  <% } else { %>
+    <section class="card next-step-card">
+      <% if (pathView.nextRecommendedStep) { %>
+        <% const nextStep = pathView.nextRecommendedStep; %>
+        <div class="section-header-inline">
+          <div>
+            <span class="badge badge-available">Next Recommended Step · #<%= nextStep.order %></span>
+            <h2><%= nextStep.title %></h2>
+          </div>
+          <span class="badge badge-muted"><%= nextStep.estimatedEffort %></span>
+        </div>
+        <p><%= nextStep.learningObjective %></p>
+        <div class="step-detail-grid">
+          <div>
+            <strong>Practical task:</strong> <%= nextStep.practicalTask %>
+          </div>
+          <div>
+            <strong>Completion condition:</strong> <%= nextStep.completionCondition %>
+          </div>
+        </div>
+        <div class="gap-actions">
+          <% if (nextStep.resource) { %>
+            <a href="<%= nextStep.resource.url %>" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+              Resource: <%= nextStep.resource.title %> &nearr;
+            </a>
+          <% } else { %>
+            <span class="micro-note">No external documentation link curated for this skill.</span>
+          <% } %>
+          <form method="post" action="/path/steps/complete" class="inline-form">
+            <input type="hidden" name="stepKey" value="<%= nextStep.stepKey %>" />
+            <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
+            <button type="submit" class="btn btn-primary btn-sm">Mark Next Step Completed</button>
+          </form>
+        </div>
+      <% } else { %>
+        <span class="badge badge-satisfied">Path Complete</span>
+        <h2>All <%= pathView.progress.totalSteps %> Active Steps Completed</h2>
+        <p>
+          You have marked all active learning steps complete (learner-reported). Update your profile skills or add new targets to continue.
+        </p>
+      <% } %>
+    </section>
+
+    <section class="card">
+      <div class="section-header-inline">
+        <h2>Ordered Learning Steps (<%= pathView.steps.length %>)</h2>
+        <span class="micro-note">Topological prerequisite order</span>
+      </div>
+
+      <div class="path-step-list">
+        <% for (const step of pathView.steps) { %>
+          <article class="path-step-item path-state-<%= step.state %>">
+            <div class="gap-title-row">
+              <span class="step-order-pill">#<%= step.order %></span>
+              <h3><%= step.title %></h3>
+
+              <% if (step.state === 'completed') { %>
+                <span class="badge badge-satisfied">Completed (Learner-reported)</span>
+              <% } else if (step.state === 'available') { %>
+                <span class="badge badge-available">Available</span>
+              <% } else { %>
+                <span class="badge badge-blocked">Blocked</span>
+              <% } %>
+
+              <% if (step.inclusionReason === 'prerequisite') { %>
+                <span class="badge badge-prereq">Required Prerequisite</span>
+              <% } else if (step.inclusionReason === 'target_and_prerequisite') { %>
+                <span class="badge badge-prereq">Target + Prerequisite</span>
+              <% } else { %>
+                <span class="badge badge-muted">Target Competency</span>
+              <% } %>
+
+              <% if (step.origin === 'official') { %>
+                <span class="badge badge-official">Official #<%= step.officialId %></span>
+              <% } else { %>
+                <span class="badge badge-extension">App Extension</span>
+              <% } %>
+
+              <span class="badge badge-muted"><%= step.estimatedEffort %></span>
+            </div>
+
+            <div class="level-compare">
+              <span><strong>Current:</strong> <%= step.currentLevelLabel %></span>
+              <span><strong>Target:</strong> <%= step.targetLevelLabel %></span>
+              <span><strong>Step ID:</strong> <code><%= step.stepKey %></code></span>
+            </div>
+
+            <p class="gap-explanation"><strong>Objective:</strong> <%= step.learningObjective %></p>
+            <p class="gap-explanation"><strong>Why needed:</strong> <%= step.whyNeeded %></p>
+            <p class="gap-explanation"><strong>Practical task:</strong> <%= step.practicalTask %></p>
+            <p class="gap-explanation"><strong>Completion condition:</strong> <%= step.completionCondition %></p>
+
+            <% if (step.prerequisites.length > 0) { %>
+              <p class="taxonomy-line">
+                <strong>Prerequisites:</strong>
+                <%= step.prerequisites.map((p) => `${p.skillName} (L${p.requiredLevel})`).join(', ') %>
+              </p>
+            <% } %>
+
+            <% if (step.state === 'blocked' && step.blockedBy.length > 0) { %>
+              <div class="prereq-callout">
+                <strong>Blocked until prerequisite(s) completed:</strong>
+                <%= step.blockedBy.map((b) => b.skillName).join(', ') %>
+              </div>
+            <% } %>
+
+            <div class="gap-actions">
+              <div>
+                <% if (step.resource) { %>
+                  <a href="<%= step.resource.url %>" target="_blank" rel="noopener noreferrer" class="resource-link">
+                    <%= step.resource.title %> &nearr;
+                  </a>
+                <% } else { %>
+                  <span class="micro-note">Self-guided practice task (no curated link).</span>
+                <% } %>
+              </div>
+
+              <div class="inline-controls">
+                <% if (step.state === 'completed') { %>
+                  <form method="post" action="/path/steps/reopen" class="inline-form">
+                    <input type="hidden" name="stepKey" value="<%= step.stepKey %>" />
+                    <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
+                    <button type="submit" class="btn btn-secondary btn-sm">Reopen Step</button>
+                  </form>
+                <% } else if (step.state === 'available') { %>
+                  <form method="post" action="/path/steps/complete" class="inline-form">
+                    <input type="hidden" name="stepKey" value="<%= step.stepKey %>" />
+                    <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
+                    <button type="submit" class="btn btn-primary btn-sm">Mark Completed</button>
+                  </form>
+                <% } else { %>
+                  <span class="micro-note">Locked until prerequisites complete</span>
+                <% } %>
+              </div>
+            </div>
+          </article>
+        <% } %>
+      </div>
+    </section>
+  <% } %>
+
+  <% if (pathView.historicalCompletions.length > 0) { %>
+    <section class="card">
+      <h3>Historical Completed Steps (Preserved)</h3>
+      <p class="micro-note">
+        Previously completed checkpoints retained for auditability after targets were removed, satisfied, or materially changed.
+      </p>
+      <ul class="clean-list historical-list">
+        <% for (const hist of pathView.historicalCompletions) { %>
+          <li>
+            <strong><%= hist.stepTitle %></strong> (<code><%= hist.stepKey %></code>) —
+            <%= hist.reason === 'requirement_changed' ? 'Superseded by a changed requirement' : 'Removed or already satisfied in profile' %>
+          </li>
+        <% } %>
+      </ul>
+    </section>
+  <% } %>
+<% } %>
+
+<%- include('partials/footer') %>

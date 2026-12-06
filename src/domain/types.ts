@@ -151,6 +151,120 @@ export interface GapAnalysisResult {
   satisfied: GapItem[];
 }
 
+export type PrerequisiteMap = Readonly<Record<string, readonly PrerequisiteRequirement[]>>;
+
+export interface LearningResource {
+  title: string;
+  url: string;
+  source: 'official_docs';
+}
+
+export type StepInclusionReason = 'target' | 'prerequisite' | 'target_and_prerequisite';
+
+export type LearningStepState = 'completed' | 'available' | 'blocked';
+
+export interface StepPrerequisiteRef {
+  skillId: string;
+  skillName: string;
+  requiredLevel: ProficiencyLevel;
+}
+
+export interface LearningStepSpec {
+  stepKey: string;
+  requirementHash: string;
+  order: number;
+  skillId: string;
+  officialId: number | null;
+  skillName: string;
+  origin: SkillOrigin;
+  title: string;
+  learningObjective: string;
+  currentLevel: number;
+  currentLevelLabel: string;
+  targetLevel: ProficiencyLevel;
+  targetLevelLabel: string;
+  prerequisites: StepPrerequisiteRef[];
+  inclusionReason: StepInclusionReason;
+  whyNeeded: string;
+  practicalTask: string;
+  completionCondition: string;
+  estimatedEffort: string;
+  resource: LearningResource | null;
+}
+
+export type LearningPathStatus = 'active' | 'goal_satisfied' | 'no_targets';
+
+export interface LearningPathPlan {
+  profileId: string;
+  specialization: Specialization;
+  goalType: GoalType;
+  goalPresetId: string | null;
+  goalDescription: string;
+  status: LearningPathStatus;
+  generatedAt: string;
+  steps: LearningStepSpec[];
+}
+
+export interface PathRevisionDiff {
+  revision: number;
+  previousRevision: number | null;
+  addedSteps: Array<{ stepKey: string; skillName: string; targetLevel: ProficiencyLevel }>;
+  removedSteps: Array<{ stepKey: string; skillName: string; targetLevel: ProficiencyLevel }>;
+  materiallyChangedSteps: Array<{
+    skillId: string;
+    skillName: string;
+    previousStepKey: string;
+    newStepKey: string;
+  }>;
+  reorderedSteps: Array<{ stepKey: string; skillName: string; fromOrder: number; toOrder: number }>;
+  preservedCompletedCount: number;
+  summary: string;
+}
+
+export interface LearningStepView extends LearningStepSpec {
+  state: LearningStepState;
+  blockedBy: Array<{ stepKey: string; skillId: string; skillName: string }>;
+  isNextRecommended: boolean;
+  completedAt: string | null;
+  selfReported: true;
+}
+
+export interface LearningPathProgressSummary {
+  totalSteps: number;
+  completedSteps: number;
+  availableSteps: number;
+  blockedSteps: number;
+  completionPercent: number;
+}
+
+export interface HistoricalStepCompletion {
+  stepKey: string;
+  skillId: string;
+  skillName: string;
+  targetLevel: ProficiencyLevel;
+  stepTitle: string;
+  completionCondition: string;
+  completedAt: string | null;
+  reason: 'removed_or_satisfied' | 'requirement_changed';
+}
+
+export interface LearningPathView {
+  profileId: string;
+  revision: number;
+  specialization: Specialization;
+  goalType: GoalType;
+  goalPresetId: string | null;
+  goalDescription: string;
+  status: LearningPathStatus;
+  generatedAt: string;
+  updatedAt: string;
+  progress: LearningPathProgressSummary;
+  nextRecommendedStep: LearningStepView | null;
+  steps: LearningStepView[];
+  lastChange: PathRevisionDiff;
+  historicalCompletions: HistoricalStepCompletion[];
+}
+
 export function getSpecializationLabel(spec: Specialization): string {
   return SPECIALIZATION_LIST.find((item) => item.id === spec)?.label ?? spec;
 }

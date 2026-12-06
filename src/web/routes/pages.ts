@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { ZodError } from 'zod';
 import { InvalidSkillError } from '../../domain/gap-engine.js';
+import { LearningPathConfigError } from '../../domain/path-engine.js';
 import { GOAL_PRESETS, getPresetById } from '../../domain/presets.js';
 import { searchSkills } from '../../domain/taxonomy.js';
 import {
@@ -10,8 +11,14 @@ import {
   getProficiencyLabel,
   getSpecializationLabel,
   type DeveloperProfile,
+  type LearningPathView,
   type SkillCatalog
 } from '../../domain/types.js';
+import {
+  BlockedStepError,
+  LearningPathService,
+  StalePathError
+} from '../../services/learning-path-service.js';
 import {
   ProfileNotFoundError,
   ProfileService,
@@ -19,8 +26,10 @@ import {
   generateSessionToken
 } from '../../services/profile-service.js';
 import {
+  PathRecalculateSchema,
   ProfileRecoverSchema,
   ProfileUpsertSchema,
+  StepActionSchema,
   TargetSkillAddSchema,
   TargetSkillRemoveSchema,
   TargetSkillUpdateSchema
@@ -240,10 +249,20 @@ function formatErrorMessage(error: unknown): { status: number; message: string }
   if (error instanceof ProfileNotFoundError) {
     return { status: 404, message: error.message };
   }
+  if (error instanceof StalePathError || error instanceof BlockedStepError) {
+    return { status: 409, message: error.message };
+  }
+  if (error instanceof LearningPathConfigError) {
+    return { status: 500, message: error.message };
+  }
   return { status: 500, message: 'Unexpected server error.' };
 }
 
-export function createPagesRouter(profileService: ProfileService, catalog: SkillCatalog): Router {
+export function createPagesRouter(
+  profileService: ProfileService,
+  pathService: LearningPathService,
+  catalog: SkillCatalog
+): Router {
   const router = Router();
 
   const renderProfileView = (
@@ -302,11 +321,34 @@ export function createPagesRouter(profileService: ProfileService, catalog: Skill
     });
   };
 
+  const renderPathView = (
+    res: Response,
+    options: {
+      status?: number;
+      profile: ReturnType<ProfileService['getProfileBySession']>;
+      pathView: LearningPathView | null;
+      errorMessage?: string | null;
+      successMessage?: string | null;
+    }
+  ): void => {
+    const status = options.status ?? 200;
+    res.status(status).render('path', {
+      pageTitle: 'Learning Path & Progress — StackBridge',
+      activeNav: 'path',
+      profile: options.profile,
+      pathView: options.pathView,
+      getSpecializationLabel,
+      getPresetById,
+      errorMessage: options.errorMessage ?? null,
+      successMessage: options.successMessage ?? null
+    });
+  };
+
   router.get('/health', (_req, res) => {
     res.status(200).json({
       status: 'ok',
       service: 'stackbridge',
-      milestones: 'M1-M3',
+      milestones: 'M1-M5',
       officialSkills: catalog.officialCount,
       extensionSkills: catalog.extensionCount
     });
@@ -541,6 +583,115 @@ export function createPagesRouter(profileService: ProfileService, catalog: Skill
       const profile = profileService.getProfileBySession(sessionToken);
       const analysis = profileService.getGapAnalysisForSession(sessionToken);
       renderGapView(res, { status, profile, analysis, errorMessage: message });
+    }
+  });
+
+  router.get('/path', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+
+    if (prefersJson(req)) {
+      if (!profile || !pathView) {
+        res.status(404).json({ error: 'No saved profile exists for this session.' });
+        return;
+      }
+      res.status(200).json({ learningPath: pathView });
+      return;
+    }
+
+    let successMessage: string | null = null;
+    if (req.query.completed === '1') {
+      successMessage = 'Step marked completed (learner-reported). Next eligible action updated.';
+    } else if (req.query.reopened === '1') {
+      const cascaded = Number.parseInt(String(req.query.cascaded ?? '0'), 10);
+      successMessage =
+        cascaded > 0
+          ? `Step reopened along with ${cascaded} dependent downstream step(s).`
+          : 'Step reopened and path progress updated.';
+    } else if (req.query.recalculated === '1') {
+      successMessage = 'Learning path recalculated from your current profile and target goals.';
+    }
+
+    renderPathView(res, { profile, pathView, successMessage });
+  });
+
+  router.post('/path/steps/complete', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = StepActionSchema.parse(req.body ?? {});
+      const updated = pathService.completeStep(profile, parsed.stepKey, parsed.expectedRevision);
+      if (prefersJson(req)) {
+        res.status(200).json({ learningPath: updated });
+        return;
+      }
+      res.redirect(303, '/path?completed=1');
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
+    }
+  });
+
+  router.post('/path/steps/reopen', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = StepActionSchema.parse(req.body ?? {});
+      const { view, cascadedCount } = pathService.reopenStep(
+        profile,
+        parsed.stepKey,
+        parsed.expectedRevision
+      );
+      if (prefersJson(req)) {
+        res.status(200).json({ learningPath: view, cascadedCount });
+        return;
+      }
+      res.redirect(303, `/path?reopened=1&cascaded=${cascadedCount}`);
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
+    }
+  });
+
+  router.post('/path/recalculate', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = PathRecalculateSchema.parse(req.body ?? {});
+      const updated = pathService.recalculatePathForProfile(profile, parsed.expectedRevision);
+      if (prefersJson(req)) {
+        res.status(200).json({ learningPath: updated });
+        return;
+      }
+      res.redirect(303, '/path?recalculated=1');
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
     }
   });
 

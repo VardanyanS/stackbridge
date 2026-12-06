@@ -79,6 +79,19 @@ export const ProfileRecoverSchema = z.object({
     .max(40)
 });
 
+export const StepActionSchema = z.object({
+  stepKey: z.string().trim().min(1, 'Step identifier is required').max(80),
+  expectedRevision: z.coerce
+    .number()
+    .int()
+    .positive('Path revision must be a positive integer')
+});
+
+export const PathRecalculateSchema = z.object({
+  expectedRevision: z.coerce.number().int().positive().optional()
+});
+
 export type ProfileUpsertInput = z.infer<typeof ProfileUpsertSchema>;
 export type TargetSkillAddInput = z.infer<typeof TargetSkillAddSchema>;
 export type TargetSkillUpdateInput = z.infer<typeof TargetSkillUpdateSchema>;
+export type StepActionInput = z.infer<typeof StepActionSchema>;

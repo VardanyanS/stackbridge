@@ -10,6 +10,9 @@
   </div>
   <div class="hero-actions">
     <a href="/profile" class="btn btn-secondary">&larr; Edit Profile &amp; Existing Skills</a>
+    <% if (profile) { %>
+      <a href="/path" class="btn btn-primary">View Learning Path &rarr;</a>
+    <% } %>
   </div>
 </section>
 

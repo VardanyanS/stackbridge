@@ -4,7 +4,7 @@
 
 ## Objective
 
-StackBridge provides a **shared learning engine** for technology professionals across **ML, AI, frontend, backend, full-stack, data engineering, and DevOps** specializations (plus custom goals). Starting from a learner's self-reported skills and target goal (role, project, or new stack), it computes deterministic skill gaps, supports persistent target editing, and prepares the foundation for learning paths, progress tracking, and validated AI adaptation.
+StackBridge provides a **shared learning engine** for technology professionals across **ML, AI, frontend, backend, full-stack, data engineering, and DevOps** specializations (plus custom goals). Starting from a learner's self-reported skills and target goal (role, project, or new stack), it computes deterministic skill gaps, generates prerequisite-ordered learning paths, tracks learner-reported progress and path revisions, and prepares the foundation for validated AI path adaptation (M6).
 
 ## Selected Stack & Architecture
 
@@ -13,7 +13,7 @@ StackBridge provides a **shared learning engine** for technology professionals a
 - **Web & validation:** Express 5, EJS, HTML, CSS, minimal client-side JavaScript, Zod
 - **Persistence:** Node.js 24 built-in `node:sqlite` (`DatabaseSync`) storing runtime data under `data/local/` (excluded from Git)
 - **Testing & CI:** Vitest, GitHub Actions (`.github/workflows/ci.yml`)
-- **LLM integration:** Not yet integrated (deferred to M6; deterministic engine handles baseline gap analysis)
+- **LLM integration:** Not yet integrated (deferred to M6; deterministic engine handles baseline gap analysis and learning paths)
 
 ## Local Setup & Run Commands
 
@@ -35,22 +35,25 @@ npm run build
 npm start
 ```
 
-- Default application URL: `http://localhost:3000`
+- Default application URL: `http://localhost:3000` (`/profile`, `/gap`, `/path`, `/health`, `/api/skills/search`)
 - Optional environment variables:
   - `PORT` (default: `3000`)
   - `DB_PATH` (default: `data/local/stackbridge.db`)
   - `SKILLS_PATH` (default: `skills.json`)
 
-## Implemented Capabilities (Build 1: M1–M3)
+## Implemented Capabilities (Build 2: M1–M5)
 
 1. **Developer Profile & Goal Configuration (`/profile`):**
    - Create, edit, and recover synthetic developer profiles persisted in SQLite (`data/local/`).
-   - Session-scoped via an `HttpOnly` `sb_session` cookie plus a private recovery code (`SB-XXXX-XXXX-XXXX-XXXX`) to prevent accidental cross-user access while surviving refreshes and server restarts.
+   - Session-scoped via an `HttpOnly` `sb_session` cookie plus a private recovery code (`SB-XXXX-XXXX-XXXX-XXXX`) with transactional session-token rotation on recovery.
    - Explicitly marks learner skill levels (`1`–`4`) as **self-reported**.
 2. **Official Skill Taxonomy & Gap Analysis (`/gap`):**
-   - Loads and validates [skills.json](skills.json) unchanged (uniqueness, valid `parent_id` references, acyclicity) and pairs it with 4 explicitly tagged `ext:` application extensions without inventing official IDs.
-   - Configuration-driven goal presets across all supported specializations (`ml_engineering`, `ai_engineering`, `frontend`, `backend`, `fullstack`, `data_engineering`, `devops`) plus custom goals.
-   - One shared deterministic gap-analysis engine classifying target competencies into **Missing**, **Needs Improvement**, and **Satisfied**, with searchable target skill addition, target level updates, removal, and explanations.
+   - Loads and validates [skills.json](skills.json) unchanged (uniqueness, valid `parent_id` references, acyclicity) and pairs it with 4 explicit `ext:` application extensions without inventing official IDs.
+   - Configuration-driven goal presets across all supported specializations plus custom goals.
+   - One shared deterministic gap-analysis engine classifying target competencies into **Missing**, **Needs Improvement**, and **Satisfied**, with searchable target addition, target level updates, removal, and explanations.
+3. **Deterministic Learning Path & Progress Management (`/path`):**
+   - Topological prerequisite-ordered learning path across all specializations using `APPLICATION_PREREQUISITES`, automatically pulling in unsatisfied transitive prerequisites with clear explanations, curated/fallback practical tasks, completion conditions, approximate effort estimates, and reviewed official docs links where available.
+   - Persistent learner-reported step completion and reopening in SQLite, blocked-step enforcement, optimistic `expectedRevision` checks, next-recommended step selection, path recalculation diff summaries, and historical completion retention when steps are removed or materially changed.
 
 ## Skill Model Boundaries
 
@@ -71,5 +74,5 @@ StackBridge strictly separates four concepts:
 
 ## Implementation Status
 
-- **Completed:** M0 (governance & starter archive), M1 (application foundation & CI), M2 (persistent session-scoped profiles), M3 (validated taxonomy, presets, & shared deterministic gap analysis).
-- **Not yet implemented:** M4–M5 (learning path generation & progress tracking) and M6 (validated LLM-assisted adaptation + fallback).
+- **Completed:** M0 (governance & starter archive), M1 (foundation & CI), M2 (persistent session-scoped profiles), M3 (validated taxonomy, presets, & gap analysis), M4 (deterministic learning path engine), M5 (persistent progress, prerequisite blocking, & revision tracking).
+- **Not yet implemented:** M6 (validated AI-assisted path adaptation + deterministic failure fallback).

@@ -4,6 +4,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { SqliteDb } from '../db/sqlite.js';
 import { validatePresetsCatalog } from '../domain/presets.js';
 import type { SkillCatalog } from '../domain/types.js';
+import { LearningPathService } from '../services/learning-path-service.js';
 import { ProfileService } from '../services/profile-service.js';
 import { createPagesRouter } from './routes/pages.js';
 
@@ -28,7 +29,8 @@ export function createApp({ db, catalog }: CreateAppOptions): Express {
   app.use('/static', express.static(publicDir));
 
   const profileService = new ProfileService(db, catalog);
-  app.use(createPagesRouter(profileService, catalog));
+  const pathService = new LearningPathService(db, catalog);
+  app.use(createPagesRouter(profileService, pathService, catalog));
 
   app.use((_req, res) => {
     res.status(404).render('error', {

@@ -13,6 +13,7 @@ import type {
   TargetCompetencyEntry
 } from '../domain/types.js';
 import type { ProfileUpsertInput, TargetSkillAddInput, TargetSkillUpdateInput } from '../validation/schemas.js';
+import { LearningPathService } from './learning-path-service.js';
 
 export class ProfileNotFoundError extends Error {
   constructor(message = 'No saved profile exists for the current session.') {
@@ -72,10 +73,14 @@ export function generateRecoveryCode(): string {
 }
 
 export class ProfileService {
+  private readonly pathService: LearningPathService;
+
   constructor(
     private readonly db: SqliteDb,
     private readonly catalog: SkillCatalog
-  ) {}
+  ) {
+    this.pathService = new LearningPathService(db, catalog);
+  }
 
   getProfileBySession(sessionToken: string): DeveloperProfile | null {
     if (!sessionToken) {
@@ -469,6 +474,7 @@ export class ProfileService {
            updated_at = excluded.updated_at`
       )
       .run(profile.id, JSON.stringify(analysis), timestamp);
+    this.pathService.syncPathForProfile(profile, timestamp);
     return analysis;
   }
 
