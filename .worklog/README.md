@@ -64,7 +64,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Modular monolith using strict TypeScript, Node.js 24, Express 5, EJS templates, HTML/CSS, minimal client-side JS, Zod validation, Vitest tests, and GitHub Actions CI.
 - **Why:** Server-rendered EJS provides a clear demo UI from a single build and server process while keeping core domain modules independently testable in Vitest. Trade-off: simpler client interactivity than a full SPA.
 - **Agent's role:** Project owner selected the stack and architecture; FORGE scaffolded the Express/EJS/Zod/Vitest app and CI workflow in M1.
-- **Commits:** `0528161`, `d224100`, `c92c633`
+- **Commits:** `0528161`, `d224100`, `c92c633`, `f3326ab`, `c6ed145`
 - **Looking back:** Clean fit; keeping Views and Domain cleanly separated made testing fast.
 
 ### D3. Shared learning engine with deterministic baseline and validated AI fallback
@@ -76,7 +76,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** One shared learning engine computing deterministic gap analysis and baseline learning paths across all specializations, paired with validated AI adaptation in M6 that degrades gracefully to the baseline. `STACK_TIERS.md` is excluded from learning prerequisites.
 - **Why:** Prevents duplicated track logic, keeps core flows reliable offline or on LLM error, and preserves `skills.json` as canonical taxonomy. Trade-off: application must maintain its own competency and prerequisite mappings.
 - **Agent's role:** SENTINEL highlighted taxonomy/prerequisite risks; FORGE implemented `src/domain/presets.ts` and `src/domain/gap-engine.ts` uniformly across all specializations.
-- **Commits:** `0528161`, `d224100`, `c92c633`
+- **Commits:** `0528161`, `d224100`, `c92c633`, `f3326ab`, `c6ed145`
 - **Looking back:** Single gap algorithm handled all 7 presets + custom goals with zero specialization branching.
 
 ### D4. Local SQLite persistence under `data/local/`
@@ -88,7 +88,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** SQLite persistence under `data/local/`, excluded via `.gitignore` along with SQLite sidecar files.
 - **Why:** Embedded transactional storage avoids external setup while cleanly supporting progress updates and path re-planning. Trade-off: requires driver selection in M1 (resolved in D5).
 - **Agent's role:** Project owner specified SQLite under `data/local/`; FORGE implemented `src/db/sqlite.ts` and enforced `.gitignore` exclusions.
-- **Commits:** `0528161`, `d224100`, `c92c633`
+- **Commits:** `0528161`, `d224100`, `c92c633`, `f3326ab`
 - **Looking back:** Works reliably across restarts.
 
 ### D5. Use Node.js 24 built-in `node:sqlite` (`DatabaseSync`) for persistence
@@ -100,7 +100,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Built-in `node:sqlite` (`DatabaseSync`) with explicit transactions and WAL mode for file-backed DBs.
 - **Why:** Zero extra dependencies and zero `node-gyp` issues while keeping queries synchronous and typed. Trade-off: emits Node's `ExperimentalWarning` unless `--no-warnings=ExperimentalWarning` is passed in `dev`/`start`.
 - **Agent's role:** FORGE verified `node:sqlite` on Node 24.14.1, implemented `src/db/sqlite.ts`, and verified restart persistence in Vitest.
-- **Commits:** `d224100`, `c92c633`
+- **Commits:** `d224100`, `c92c633`, `f3326ab`
 - **Looking back:** Fast and zero install friction.
 
 ### D6. Session-scoped profiles with private recovery codes
@@ -136,7 +136,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Topological sort in `src/domain/path-engine.ts` (3-color cycle/reference validation, `unblocksCount` + name tie-breaking) paired with compact templates in `src/domain/task-templates.ts`.
 - **Why:** Guarantees prerequisite-first ordering and reproducible paths across all specializations while omitting external URLs when no curated official doc exists. Trade-off: equal-priority parallel steps sort deterministically by name.
 - **Agent's role:** FORGE implemented `path-engine.ts`, `task-templates.ts`, and 6 unit tests covering cycles, transitive prerequisites, and cross-specialization paths.
-- **Commits:** `c92c633`
+- **Commits:** `c92c633`, `c6ed145`
 - **Looking back:** Cleanly separates learning order from `skills.json` taxonomy and `STACK_TIERS.md`.
 
 ### D9. Composite completion identity and revision-checked progress persistence
@@ -148,7 +148,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Persist `learning_paths` (`revision`, `last_change_json`) and `learning_step_completions` with `PRIMARY KEY (profile_id, step_key, requirement_hash)`, transactional migration in `src/db/sqlite.ts`, and identity-scoped mutations in `LearningPathService`.
 - **Why:** Prevents new completions at the same `stepKey` from overwriting prior completion history while preserving equivalent progress across reorders and retaining historical records on reopen/removal. Trade-off: step forms carry `expectedRevision`.
 - **Agent's role:** FORGE implemented `LearningPathService` and `/path` routes/view; SENTINEL caught the `(profile_id, step_key)` overwrite defect (B2-F01), and FORGE upgraded the primary key, migration, and identity-scoped queries.
-- **Commits:** `c92c633`
+- **Commits:** `c92c633`, `f3326ab`, `c6ed145`
 - **Looking back:** Prevents subtle overwrite, stale-form, and orphaned-completion bugs.
 
 ### D10. OpenRouter free-only provider adapter with zero-cost safeguards
@@ -183,8 +183,8 @@ The first command should list the commits for that decision. The second should s
 - **Options considered:** Heavy frontend JS framework with client-side charts; static SSR Blueprint/Editorial Slate UI refinements with progressive native DOM/CSS controls and expanded server-rendered domain content.
 - **Choice:** Added SSR Blueprint/Slate landing page (`/`), presentation-masked recovery code (`SB-••••-••••-••••-XXXX`) with Reveal/Copy, synthetic quick-fill demos, `0%` / `No targets` empty-target fix, topological `stage` depth + `Requires`/`Unlocks` chips, curated exercises for 39 skills (`CURATED_SKILL_COUNT`), and side-by-side AI `Before`/`After` diffs.
 - **Why:** Improves demo clarity, screen-sharing safety, accessibility, and curriculum depth across all specializations without new dependencies or altering M1–M6 persistence/security invariants. Trade-off: changing curated completion strings creates new `requirementHash` values, intentionally preserving older completions in history.
-- **Agent's role:** FORGE proposed and implemented M7 UI/content refinements; awaiting independent SENTINEL verification.
-- **Commits:** pending M7 commit
+- **Agent's role:** FORGE proposed and implemented M7 UI/content refinements; independently accepted by SENTINEL (43/43 tests passed).
+- **Commits:** `c6ed145`
 
 ## Anything else
 
