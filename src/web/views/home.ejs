@@ -1,0 +1,111 @@
+<%- include('partials/head', { pageTitle }) %>
+<%- include('partials/nav', { activeNav }) %>
+
+<section class="landing-hero card">
+  <div class="landing-hero-copy">
+    <span class="badge badge-official">Proxify Agentic Engineering Hackathon 2026</span>
+    <h1>Bridge your current skills to your next engineering stack</h1>
+    <p class="subtitle">
+      StackBridge computes deterministic skill gaps against the official <code>skills.json</code> taxonomy,
+      builds prerequisite-ordered learning roadmaps, tracks learner-reported progress, and offers
+      schema-validated AI path adaptation on <code>openrouter/free</code>.
+    </p>
+
+    <div class="landing-metrics">
+      <span><strong><%= officialSkillCount %></strong> official taxonomy skills</span>
+      <span><strong><%= curatedSkillCount %></strong> curated practical exercises</span>
+      <span><strong>8</strong> specialization modes · 1 shared engine</span>
+    </div>
+  </div>
+
+  <div class="landing-hero-panel">
+    <% if (profile) { %>
+      <div class="workspace-resume-box">
+        <span class="badge badge-satisfied">Active Workspace Ready</span>
+        <h2><%= profile.displayLabel %></h2>
+        <p class="muted">
+          <strong><%= getSpecializationLabel(profile.specialization) %></strong> · <%= profile.goalDescription %>
+        </p>
+        <div class="resume-stats">
+          <% if (gapSummary) { %>
+            <span>
+              <strong><%= gapSummary.totalTargets === 0 ? 'No targets' : `${gapSummary.readinessPercent}% readiness` %></strong>
+              (<%= gapSummary.totalTargets %> target skills)
+            </span>
+          <% } %>
+          <% if (pathProgress) { %>
+            <span>
+              <strong><%= pathProgress.completionPercent %>% path complete</strong>
+              (<%= pathProgress.completedSteps %>/<%= pathProgress.totalSteps %> steps)
+            </span>
+          <% } %>
+        </div>
+        <div class="form-actions">
+          <a href="/path" class="btn btn-primary">Resume Learning Path &rarr;</a>
+          <a href="/gap" class="btn btn-secondary">Gap Analysis</a>
+          <a href="/profile" class="btn btn-secondary">Edit Profile</a>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="workspace-resume-box">
+        <span class="badge badge-official">Get Started</span>
+        <h2>Start your cross-stack roadmap</h2>
+        <p class="muted">
+          Create a synthetic learner profile in under a minute, or restore an existing session using your private recovery code.
+        </p>
+        <div class="form-actions">
+          <a href="/profile" class="btn btn-primary">Create Profile &rarr;</a>
+          <a href="/profile#recover-profile" class="btn btn-secondary">Recover Saved Profile</a>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</section>
+
+<section class="workflow-grid" aria-label="Three-step workflow">
+  <article class="card workflow-step-card">
+    <span class="step-order-pill">1</span>
+    <h2>Profile &amp; Goal</h2>
+    <p class="muted">
+      Record self-reported skills (1–4), relevant experience, and a target role, project, or new stack. Persisted locally in SQLite.
+    </p>
+    <a href="/profile" class="resource-link">Configure Profile &rarr;</a>
+  </article>
+
+  <article class="card workflow-step-card">
+    <span class="step-order-pill">2</span>
+    <h2>Gap Analysis</h2>
+    <p class="muted">
+      Compare current proficiency against curated preset competencies or custom targets to surface missing and under-target skills.
+    </p>
+    <a href="/gap" class="resource-link">Inspect Skill Gaps &rarr;</a>
+  </article>
+
+  <article class="card workflow-step-card">
+    <span class="step-order-pill">3</span>
+    <h2>Roadmap &amp; AI Advisor</h2>
+    <p class="muted">
+      Follow a prerequisite-ordered study roadmap, track step completions, and preview optional AI tailoring with safe deterministic fallback.
+    </p>
+    <a href="/path" class="resource-link">Open Learning Path &rarr;</a>
+  </article>
+</section>
+
+<section class="card">
+  <div class="section-header-inline">
+    <h2>One Shared Engine Across Specializations</h2>
+    <span class="badge <%= aiConfigured ? 'badge-satisfied' : 'badge-muted' %>">
+      AI Advisor: <%= aiConfigured ? 'openrouter/free Ready' : 'Deterministic Offline Mode' %>
+    </span>
+  </div>
+  <p class="muted">
+    Every specialization below runs through the exact same taxonomy, gap-analysis, prerequisite-ordering, and progress engine:
+  </p>
+  <div class="spec-chip-grid">
+    <% for (const spec of specializations) { %>
+      <span class="spec-chip"><%= spec.label %></span>
+    <% } %>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

@@ -4,6 +4,7 @@ import type { ProposalPreview } from '../../domain/ai-advisor.js';
 import { InvalidSkillError } from '../../domain/gap-engine.js';
 import { LearningPathConfigError } from '../../domain/path-engine.js';
 import { GOAL_PRESETS, getPresetById } from '../../domain/presets.js';
+import { CURATED_SKILL_COUNT } from '../../domain/task-templates.js';
 import { searchSkills } from '../../domain/taxonomy.js';
 import {
   ADAPTATION_MODE_LIST,
@@ -362,6 +363,7 @@ export function createPagesRouter(
       pathView: LearningPathView | null;
       pendingProposal?: ProposalPreview | null;
       advisorFailureMessage?: string | null;
+      advisorValues?: { mode: string; hoursPerWeek: string; learnerNote: string };
       errorMessage?: string | null;
       successMessage?: string | null;
     }
@@ -386,6 +388,7 @@ export function createPagesRouter(
       getSpecializationLabel,
       getPresetById,
       advisorFailureMessage: options.advisorFailureMessage ?? null,
+      advisorValues: options.advisorValues ?? { mode: 'project_first', hoursPerWeek: '', learnerNote: '' },
       errorMessage: options.errorMessage ?? null,
       successMessage: options.successMessage ?? null
     });
@@ -413,11 +416,23 @@ export function createPagesRouter(
   router.get('/', (req, res) => {
     const sessionToken = getSessionToken(req);
     const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
-    if (profile) {
-      res.redirect(303, '/gap');
-      return;
-    }
-    res.redirect(303, '/profile');
+    const gapSummary =
+      sessionToken && profile ? profileService.getGapAnalysisForSession(sessionToken)?.summary ?? null : null;
+    const pathProgress = profile ? pathService.getLearningPathForProfile(profile).progress : null;
+
+    res.status(200).render('home', {
+      pageTitle: 'StackBridge — Cross-Stack Skill Gap & Learning Roadmap',
+      activeNav: 'home',
+      profile,
+      gapSummary,
+      pathProgress,
+      specializations: SPECIALIZATION_LIST,
+      officialSkillCount: catalog.officialCount,
+      extensionSkillCount: catalog.extensionCount,
+      curatedSkillCount: CURATED_SKILL_COUNT,
+      aiConfigured: aiAdvisorService.isProviderConfigured,
+      getSpecializationLabel
+    });
   });
 
   router.get('/profile', (req, res) => {
@@ -754,11 +769,18 @@ export function createPagesRouter(
   router.post('/path/advisor/propose', async (req, res) => {
     const sessionToken = getSessionToken(req);
     const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    const rawBody = (req.body ?? {}) as Record<string, unknown>;
+    const submittedAdvisorValues = {
+      mode: typeof rawBody.mode === 'string' ? rawBody.mode : 'project_first',
+      hoursPerWeek:
+        rawBody.hoursPerWeek !== undefined && rawBody.hoursPerWeek !== null ? String(rawBody.hoursPerWeek) : '',
+      learnerNote: typeof rawBody.learnerNote === 'string' ? rawBody.learnerNote : ''
+    };
     try {
       if (!profile) {
         throw new ProfileNotFoundError();
       }
-      const parsed = AdvisorRequestSchema.parse(req.body ?? {});
+      const parsed = AdvisorRequestSchema.parse(rawBody);
       const result = await aiAdvisorService.requestAdaptation(profile, parsed);
 
       if (!result.ok) {
@@ -777,7 +799,8 @@ export function createPagesRouter(
           status: failureStatus,
           profile,
           pathView,
-          advisorFailureMessage: result.userMessage
+          advisorFailureMessage: result.userMessage,
+          advisorValues: submittedAdvisorValues
         });
         return;
       }
@@ -794,7 +817,13 @@ export function createPagesRouter(
         return;
       }
       const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
-      renderPathView(res, { status, profile, pathView, errorMessage: message });
+      renderPathView(res, {
+        status,
+        profile,
+        pathView,
+        errorMessage: message,
+        advisorValues: submittedAdvisorValues
+      });
     }
   });
 

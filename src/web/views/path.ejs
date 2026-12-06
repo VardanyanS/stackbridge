@@ -57,6 +57,38 @@
     </div>
   </section>
 
+  <% if (pathView.progress.totalSteps > 0) { %>
+    <% const totalP = pathView.progress.totalSteps; %>
+    <% const compPct = Math.round((pathView.progress.completedSteps / totalP) * 100); %>
+    <% const availPct = Math.round((pathView.progress.availableSteps / totalP) * 100); %>
+    <% const blkPct = Math.max(0, 100 - compPct - availPct); %>
+    <section class="card progress-visual-card">
+      <div class="section-header-inline">
+        <strong>Learning Roadmap Progress</strong>
+        <span class="micro-note">
+          <%= pathView.progress.stageCount %> prerequisite stage(s) · <%= pathView.progress.completedSteps %> of <%= totalP %> steps completed
+        </span>
+      </div>
+      <div
+        class="segmented-bar"
+        role="progressbar"
+        aria-label="Learning path progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="<%= pathView.progress.completionPercent %>"
+      >
+        <% if (compPct > 0) { %><span class="seg seg-satisfied" style="width: <%= compPct %>%"></span><% } %>
+        <% if (availPct > 0) { %><span class="seg seg-available" style="width: <%= availPct %>%"></span><% } %>
+        <% if (blkPct > 0) { %><span class="seg seg-blocked" style="width: <%= blkPct %>%"></span><% } %>
+      </div>
+      <div class="bar-legend">
+        <span class="legend-item"><span class="dot dot-satisfied"></span> Completed (<%= pathView.progress.completedSteps %>)</span>
+        <span class="legend-item"><span class="dot dot-available"></span> Available (<%= pathView.progress.availableSteps %>)</span>
+        <span class="legend-item"><span class="dot dot-blocked"></span> Blocked (<%= pathView.progress.blockedSteps %>)</span>
+      </div>
+    </section>
+  <% } %>
+
   <section class="card goal-banner">
     <div class="goal-banner-info">
       <span class="badge badge-official"><%= getSpecializationLabel(profile.specialization) %></span>
@@ -143,7 +175,7 @@
         <% const nextStep = pathView.nextRecommendedStep; %>
         <div class="section-header-inline">
           <div>
-            <span class="badge badge-available">Next Recommended Step · #<%= nextStep.order %></span>
+            <span class="badge badge-available">Start Here · Next Recommended (#<%= nextStep.order %> · Stage <%= nextStep.stage %>)</span>
             <h2><%= nextStep.title %></h2>
           </div>
           <span class="badge badge-muted"><%= nextStep.estimatedEffort %></span>
@@ -158,13 +190,16 @@
           </div>
         </div>
         <div class="gap-actions">
-          <% if (nextStep.resource) { %>
-            <a href="<%= nextStep.resource.url %>" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
-              Resource: <%= nextStep.resource.title %> &nearr;
-            </a>
-          <% } else { %>
-            <span class="micro-note">No external documentation link curated for this skill.</span>
-          <% } %>
+          <div class="inline-controls">
+            <% if (nextStep.resource) { %>
+              <a href="<%= nextStep.resource.url %>" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+                Resource: <%= nextStep.resource.title %> &nearr;
+              </a>
+            <% } else { %>
+              <span class="micro-note">Self-guided exercise (no external docs link).</span>
+            <% } %>
+            <a href="#step-<%= encodeURIComponent(nextStep.stepKey) %>" class="btn btn-ghost btn-sm">Jump to Step &darr;</a>
+          </div>
           <form method="post" action="/path/steps/complete" class="inline-form">
             <input type="hidden" name="stepKey" value="<%= nextStep.stepKey %>" />
             <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
@@ -206,13 +241,13 @@
         </div>
       <% } %>
 
-      <form method="post" action="/path/advisor/propose" class="advisor-form">
+      <form method="post" action="/path/advisor/propose" class="advisor-form" data-loading-form>
         <div class="form-grid">
           <div class="form-row">
             <label for="advisorMode">Adaptation Focus</label>
             <select id="advisorMode" name="mode" required>
               <% for (const mode of adaptationModes) { %>
-                <option value="<%= mode.id %>">
+                <option value="<%= mode.id %>" <%= advisorValues.mode === mode.id ? 'selected' : '' %>>
                   <%= mode.label %> — <%= mode.description %>
                 </option>
               <% } %>
@@ -220,7 +255,15 @@
           </div>
           <div class="form-row">
             <label for="hoursPerWeek">Weekly Study Hours (Optional, 1–40)</label>
-            <input id="hoursPerWeek" name="hoursPerWeek" type="number" min="1" max="40" placeholder="e.g. 8" />
+            <input
+              id="hoursPerWeek"
+              name="hoursPerWeek"
+              type="number"
+              min="1"
+              max="40"
+              placeholder="e.g. 8"
+              value="<%= advisorValues.hoursPerWeek %>"
+            />
           </div>
         </div>
         <div class="form-row">
@@ -231,10 +274,16 @@
             type="text"
             maxlength="240"
             placeholder="e.g. Prefer hands-on API exercises over theory"
+            value="<%= advisorValues.learnerNote %>"
           />
         </div>
         <div class="form-actions">
-          <button type="submit" class="btn btn-primary btn-sm">Request AI Adaptation Preview</button>
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            data-loading-label="Requesting openrouter/free preview..."
+          >Request AI Adaptation Preview</button>
+          <span class="micro-note advisor-loading-status" aria-live="polite"></span>
         </div>
       </form>
 
@@ -279,13 +328,24 @@
                     <span class="badge badge-insufficient">Updated Completion Condition</span>
                   <% } %>
                 </div>
-                <p class="micro-note"><strong>Tailored task:</strong> <%= stepChange.tailoredTask %></p>
-                <p class="micro-note"><strong>Explanation:</strong> <%= stepChange.improvedExplanation %></p>
-                <% if (stepChange.adaptedCompletionCondition) { %>
-                  <p class="micro-note">
-                    <strong>New completion condition:</strong> <%= stepChange.adaptedCompletionCondition %>
-                  </p>
-                <% } %>
+                <div class="before-after-grid">
+                  <div class="diff-col diff-before">
+                    <div class="diff-col-label">Before (Current Path)</div>
+                    <p class="micro-note"><strong>Task:</strong> <%= stepChange.originalTask %></p>
+                    <p class="micro-note"><strong>Why needed:</strong> <%= stepChange.originalExplanation %></p>
+                    <% if (stepChange.adaptedCompletionCondition) { %>
+                      <p class="micro-note"><strong>Condition:</strong> <%= stepChange.originalCompletionCondition %></p>
+                    <% } %>
+                  </div>
+                  <div class="diff-col diff-after">
+                    <div class="diff-col-label">After (Proposed AI Adaptation)</div>
+                    <p class="micro-note"><strong>Task:</strong> <%= stepChange.tailoredTask %></p>
+                    <p class="micro-note"><strong>Why needed:</strong> <%= stepChange.improvedExplanation %></p>
+                    <% if (stepChange.adaptedCompletionCondition) { %>
+                      <p class="micro-note"><strong>Condition:</strong> <%= stepChange.adaptedCompletionCondition %></p>
+                    <% } %>
+                  </div>
+                </div>
               </div>
             <% } %>
           </div>
@@ -315,9 +375,10 @@
 
       <div class="path-step-list">
         <% for (const step of pathView.steps) { %>
-          <article class="path-step-item path-state-<%= step.state %>">
+          <article id="step-<%= encodeURIComponent(step.stepKey) %>" class="path-step-item path-state-<%= step.state %>">
             <div class="gap-title-row">
               <span class="step-order-pill">#<%= step.order %></span>
+              <span class="badge badge-stage">Stage <%= step.stage %></span>
               <h3><%= step.title %></h3>
 
               <% if (step.state === 'completed') { %>
@@ -360,11 +421,27 @@
             <p class="gap-explanation"><strong>Practical task:</strong> <%= step.practicalTask %></p>
             <p class="gap-explanation"><strong>Completion condition:</strong> <%= step.completionCondition %></p>
 
-            <% if (step.prerequisites.length > 0) { %>
-              <p class="taxonomy-line">
-                <strong>Prerequisites:</strong>
-                <%= step.prerequisites.map((p) => `${p.skillName} (L${p.requiredLevel})`).join(', ') %>
-              </p>
+            <% if (step.prerequisiteStatuses.length > 0 || step.unlocks.length > 0) { %>
+              <div class="roadmap-links">
+                <% if (step.prerequisiteStatuses.length > 0) { %>
+                  <span class="roadmap-group">
+                    <strong>Requires:</strong>
+                    <% for (const pre of step.prerequisiteStatuses) { %>
+                      <span class="badge <%= pre.status === 'completed' ? 'badge-satisfied' : 'badge-muted' %>">
+                        <%= pre.skillName %> (L<%= pre.requiredLevel %> · <%= pre.status === 'completed' ? 'Done' : 'Pending' %>)
+                      </span>
+                    <% } %>
+                  </span>
+                <% } %>
+                <% if (step.unlocks.length > 0) { %>
+                  <span class="roadmap-group">
+                    <strong>Unlocks:</strong>
+                    <% for (const unlocked of step.unlocks) { %>
+                      <span class="badge badge-official"><%= unlocked.skillName %></span>
+                    <% } %>
+                  </span>
+                <% } %>
+              </div>
             <% } %>
 
             <% if (step.state === 'blocked' && step.blockedBy.length > 0) { %>

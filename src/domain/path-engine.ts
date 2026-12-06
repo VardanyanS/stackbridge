@@ -187,8 +187,12 @@ export function generateLearningPath(
 
   for (const item of gapResult.items) {
     if (item.status === 'missing' || item.status === 'insufficient') {
+      // Strip transient gap-time prerequisite warning; live prerequisite status is rendered dynamically per path step.
+      const staticExplanation = item.explanation
+        .replace(/\s*Application prerequisites currently unmet:[^.]*\./g, '')
+        .trim();
       ensureSkillRequirement(item.skillId, item.targetLevel, 'target', {
-        targetExplanation: item.explanation
+        targetExplanation: staticExplanation
       });
     } else {
       // Already-satisfied explicit targets do not generate steps unless a prerequisite requires a higher level

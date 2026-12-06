@@ -480,26 +480,66 @@ export class LearningPathService {
     );
     const activeBySkillId = new Map(plan.steps.map((s) => [s.skillId, s]));
     const stateBySkillId = new Map<string, LearningStepState>();
+    const stageBySkillId = new Map<string, number>();
+    const unlocksBySkillId = new Map<string, Array<{ stepKey: string; skillId: string; skillName: string }>>();
+    for (const s of plan.steps) {
+      unlocksBySkillId.set(s.skillId, []);
+    }
+    for (const s of plan.steps) {
+      for (const prereq of s.prerequisites) {
+        if (activeBySkillId.has(prereq.skillId)) {
+          unlocksBySkillId.get(prereq.skillId)?.push({
+            stepKey: s.stepKey,
+            skillId: s.skillId,
+            skillName: s.skillName
+          });
+        }
+      }
+    }
+
     const activeMatchedIdentities = new Set<string>();
 
     let nextRecommendedAssigned = false;
     const stepViews: LearningStepView[] = [];
+    let maxStage = 0;
 
     for (const step of plan.steps) {
       const blockedBy: Array<{ stepKey: string; skillId: string; skillName: string }> = [];
+      const prerequisiteStatuses: LearningStepView['prerequisiteStatuses'] = [];
+      let maxPrereqStage = 0;
+
       for (const prereq of step.prerequisites) {
         const prereqActiveStep = activeBySkillId.get(prereq.skillId);
         if (!prereqActiveStep) {
           continue;
         }
+        const prereqStage = stageBySkillId.get(prereq.skillId) ?? 1;
+        if (prereqStage > maxPrereqStage) {
+          maxPrereqStage = prereqStage;
+        }
+
         const prereqState = stateBySkillId.get(prereq.skillId);
-        if (prereqState !== 'completed') {
+        const isDone = prereqState === 'completed';
+        prerequisiteStatuses.push({
+          skillId: prereq.skillId,
+          skillName: prereq.skillName,
+          requiredLevel: prereq.requiredLevel,
+          status: isDone ? 'completed' : 'pending'
+        });
+
+        if (!isDone) {
           blockedBy.push({
             stepKey: prereqActiveStep.stepKey,
             skillId: prereqActiveStep.skillId,
             skillName: prereqActiveStep.skillName
           });
         }
+      }
+
+      const stage = maxPrereqStage + 1;
+      stageBySkillId.set(step.skillId, stage);
+      if (stage > maxStage) {
+        maxStage = stage;
       }
 
       const identity = completionIdentity(step.stepKey, step.requirementHash);
@@ -530,7 +570,10 @@ export class LearningPathService {
       stepViews.push({
         ...step,
         state,
+        stage,
         blockedBy,
+        unlocks: unlocksBySkillId.get(step.skillId) ?? [],
+        prerequisiteStatuses,
         isNextRecommended,
         completedAt,
         selfReported: true
@@ -581,7 +624,8 @@ export class LearningPathService {
         completedSteps,
         availableSteps,
         blockedSteps,
-        completionPercent
+        completionPercent,
+        stageCount: maxStage
       },
       nextRecommendedStep: stepViews.find((s) => s.isNextRecommended) ?? null,
       steps: stepViews,

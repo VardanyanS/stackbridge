@@ -238,8 +238,150 @@ const CURATED_TEMPLATES: Readonly<Record<string, SkillTaskTemplate>> = {
       url: 'https://python.langchain.com/docs/introduction/',
       source: 'official_docs'
     }
+  },
+  '559': {
+    objectivePrefix: 'Design structured prompts with explicit constraints, schemas, and edge-case tests',
+    practicalTask: 'Create a versioned prompt specification producing strict JSON outputs across 5 representative edge cases.',
+    completionCondition: 'Verify all 5 prompt test cases pass schema validation without manual post-editing.',
+    estimatedHoursByDelta: ['1–3 hrs (approx.)', '2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)'],
+    resource: null
+  },
+  '1319': {
+    objectivePrefix: 'Build retrieval-augmented generation (RAG) chunking, indexing, and grounding checks',
+    practicalTask: 'Implement a document chunker and top-k retriever feeding grounded context snippets into a QA pipeline.',
+    completionCondition: 'Demonstrate cited retrieval hits on known queries and an explicit empty-context fallback.',
+    estimatedHoursByDelta: ['2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–10 hrs (approx.)', '10–14 hrs (approx.)'],
+    resource: null
+  },
+  '221': {
+    objectivePrefix: 'Understand HTTP request/response semantics, status codes, and API contracts',
+    practicalTask: 'Document and test an HTTP endpoint contract covering headers, query parameters, and 2xx/4xx status codes.',
+    completionCondition: 'Verify automated contract checks pass for valid requests, missing fields, and unknown resources.',
+    estimatedHoursByDelta: ['1–2 hrs (approx.)', '2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–8 hrs (approx.)'],
+    resource: {
+      title: 'MDN HTTP Overview',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview',
+      source: 'official_docs'
+    }
+  },
+  '377': {
+    objectivePrefix: 'Design resource-oriented REST APIs with consistent validation and error shapes',
+    practicalTask: 'Implement CRUD REST endpoints with Zod input validation, pagination, and deterministic error payloads.',
+    completionCondition: 'Pass integration tests covering create, read, update, delete, and 400/404 validation paths.',
+    estimatedHoursByDelta: ['2–3 hrs (approx.)', '3–5 hrs (approx.)', '5–8 hrs (approx.)', '8–11 hrs (approx.)'],
+    resource: {
+      title: 'MDN HTTP Request Methods',
+      url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods',
+      source: 'official_docs'
+    }
+  },
+  '1574': {
+    objectivePrefix: 'Architect production AI features with bounded budgets, validation, and fallbacks',
+    practicalTask: 'Wrap an AI workflow with timeout cancellation, schema verification, and deterministic fallback behavior.',
+    completionCondition: 'Verify automated tests pass for valid outputs, timeouts, empty responses, and malformed JSON.',
+    estimatedHoursByDelta: ['2–4 hrs (approx.)', '4–7 hrs (approx.)', '7–11 hrs (approx.)', '11–15 hrs (approx.)'],
+    resource: null
+  },
+  '385': {
+    objectivePrefix: 'Train and validate supervised machine learning models with clean data splits',
+    practicalTask: 'Build a reproducible training pipeline with train/validation/test splits, baseline comparison, and feature scaling.',
+    completionCondition: 'Report held-out validation metrics beating a naive baseline with zero data leakage.',
+    estimatedHoursByDelta: ['3–5 hrs (approx.)', '5–8 hrs (approx.)', '8–12 hrs (approx.)', '12–18 hrs (approx.)'],
+    resource: null
+  },
+  '179': {
+    objectivePrefix: 'Engineer reliable batch/streaming data pipelines with schema and quality checks',
+    practicalTask: 'Build an idempotent ingestion and transformation pipeline that validates schemas and quarantines bad records.',
+    completionCondition: 'Re-run the pipeline twice on identical input and verify identical outputs with zero duplicate rows.',
+    estimatedHoursByDelta: ['3–4 hrs (approx.)', '4–7 hrs (approx.)', '7–10 hrs (approx.)', '10–14 hrs (approx.)'],
+    resource: null
+  },
+  '204': {
+    objectivePrefix: 'Navigate Linux filesystems, permissions, processes, and service logs confidently',
+    practicalTask: 'Diagnose a failing local service using process inspection, file permissions, environment vars, and log filtering.',
+    completionCondition: 'Document exact CLI steps resolving permission, port, and process-state checks cleanly.',
+    estimatedHoursByDelta: ['2–3 hrs (approx.)', '3–5 hrs (approx.)', '5–8 hrs (approx.)', '8–12 hrs (approx.)'],
+    resource: null
+  },
+  '97': {
+    objectivePrefix: 'Write defensive Bash automation scripts with strict error handling',
+    practicalTask: 'Write a POSIX/Bash automation script using `set -euo pipefail`, argument validation, and clean exit codes.',
+    completionCondition: 'Verify script handles missing arguments and failing subcommands without silent continuation.',
+    estimatedHoursByDelta: ['1–3 hrs (approx.)', '2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)'],
+    resource: {
+      title: 'GNU Bash Manual',
+      url: 'https://www.gnu.org/software/bash/manual/bash.html',
+      source: 'official_docs'
+    }
+  },
+  '1203': {
+    objectivePrefix: 'Verify and scope JSON Web Tokens (JWT) securely without trust-boundary pitfalls',
+    practicalTask: 'Implement JWT signing and verification checking algorithm allowlists, expiration (`exp`), and audience (`aud`).',
+    completionCondition: 'Pass unit tests rejecting expired, tampered, and `alg: none` tokens.',
+    estimatedHoursByDelta: ['1–2 hrs (approx.)', '2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–8 hrs (approx.)'],
+    resource: {
+      title: 'RFC 7519 (JSON Web Token)',
+      url: 'https://datatracker.ietf.org/doc/html/rfc7519',
+      source: 'official_docs'
+    }
+  },
+  '113': {
+    objectivePrefix: 'Build server-rendered and typed full-stack routes in Next.js',
+    practicalTask: 'Implement a Next.js App Router page with server data loading, form mutation, and typed route handlers.',
+    completionCondition: 'Build the production bundle cleanly (`next build`) with zero TypeScript errors.',
+    estimatedHoursByDelta: ['2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)', '9–13 hrs (approx.)'],
+    resource: {
+      title: 'Next.js Documentation',
+      url: 'https://nextjs.org/docs',
+      source: 'official_docs'
+    }
+  },
+  '5': {
+    objectivePrefix: 'Model MySQL schemas, indexes, and transactional queries cleanly',
+    practicalTask: 'Create a normalized MySQL schema with foreign keys, composite indexes, and transactional updates.',
+    completionCondition: 'Verify `EXPLAIN` index usage and transactional rollback behavior on constraint errors.',
+    estimatedHoursByDelta: ['2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)', '9–12 hrs (approx.)'],
+    resource: {
+      title: 'MySQL Reference Manual',
+      url: 'https://dev.mysql.com/doc/',
+      source: 'official_docs'
+    }
+  },
+  'ext:model-evaluation': {
+    objectivePrefix: 'Measure model generalization, calibration, and slice performance systematically',
+    practicalTask: 'Build an evaluation harness tracking confusion matrices, precision/recall slices, and baseline regression thresholds.',
+    completionCondition: 'Produce a reproducible evaluation report flagging any metric regression below baseline.',
+    estimatedHoursByDelta: ['2–3 hrs (approx.)', '3–5 hrs (approx.)', '5–8 hrs (approx.)', '8–11 hrs (approx.)'],
+    resource: null
+  },
+  'ext:llm-evaluation': {
+    objectivePrefix: 'Test LLM prompts and structured outputs against deterministic regression suites',
+    practicalTask: 'Create an eval fixture suite verifying strict JSON schema compliance, timeout handling, and fallback outputs.',
+    completionCondition: 'Execute automated eval checks across valid, empty, truncated, and malformed mock responses.',
+    estimatedHoursByDelta: ['2–3 hrs (approx.)', '3–5 hrs (approx.)', '5–7 hrs (approx.)', '7–10 hrs (approx.)'],
+    resource: null
+  },
+  'ext:web-accessibility': {
+    objectivePrefix: 'Implement keyboard-accessible, screen-reader-friendly WCAG UI patterns',
+    practicalTask: 'Audit a multi-form web workflow for semantic landmarks, label associations, focus rings, and contrast ratios.',
+    completionCondition: 'Complete every interactive control using keyboard only and verify accessible names/status regions.',
+    estimatedHoursByDelta: ['1–3 hrs (approx.)', '2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)'],
+    resource: {
+      title: 'W3C WCAG Overview',
+      url: 'https://www.w3.org/WAI/standards-guidelines/wcag/',
+      source: 'official_docs'
+    }
+  },
+  'ext:etl-orchestration': {
+    objectivePrefix: 'Orchestrate idempotent data workflows with retries, backfills, and alerting',
+    practicalTask: 'Define a multi-step DAG with explicit upstream dependencies, retry policies, and date-partitioned backfills.',
+    completionCondition: 'Simulate a mid-pipeline task failure, retry cleanly, and verify zero duplicate target records.',
+    estimatedHoursByDelta: ['2–4 hrs (approx.)', '4–6 hrs (approx.)', '6–9 hrs (approx.)', '9–12 hrs (approx.)'],
+    resource: null
   }
 };
+
+export const CURATED_SKILL_COUNT = Object.keys(CURATED_TEMPLATES).length;
 
 const DEFAULT_EFFORT_BY_DELTA: readonly [string, string, string, string] = [
   '2–3 hrs (approx.)',
@@ -279,13 +421,14 @@ export function resolveStepTemplate(
     };
   }
 
-  // Documented deterministic fallback template for skills without a curated entry.
+  // Documented taxonomy-aware fallback template for skills without a curated entry.
   // Never fabricates external documentation URLs.
+  const domainGroup = skill.taxonomyPath[0] ?? skill.name;
   return {
     title: `${skill.name} -> ${targetLabel}`,
-    learningObjective: `Develop ${skill.name} capability from ${currentLabel} to ${targetLabel} (${skill.taxonomyPath.join(' > ')}).`,
-    practicalTask: `Design and implement a focused practice exercise applying ${skill.name} to a realistic task aligned with ${targetLabel} expectations.`,
-    completionCondition: `Complete a reproducible ${skill.name} deliverable with verification notes or automated checks confirming ${targetLabel} readiness.`,
+    learningObjective: `Develop ${skill.name} capability from ${currentLabel} to ${targetLabel} within ${domainGroup} (${skill.taxonomyPath.join(' > ')}).`,
+    practicalTask: `Build a small, verifiable ${skill.name} exercise scoped to ${domainGroup} workflows and aligned with ${targetLabel} practice.`,
+    completionCondition: `Complete a reproducible ${skill.name} artifact with automated checks or documented verification confirming ${targetLabel} readiness.`,
     estimatedEffort: DEFAULT_EFFORT_BY_DELTA[deltaIndex],
     resource: null
   };

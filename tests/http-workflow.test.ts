@@ -722,6 +722,11 @@ describe('HTTP workflow, validation, isolation, and restart persistence', () => 
       expect(previewHtml.text).toContain('AI-Generated Proposal Preview');
       expect(previewHtml.text).toContain('baidu/ernie-5.5-flash-preview:free');
       expect(previewHtml.text).toContain('Privacy notice:');
+      expect(previewHtml.text).toContain('Before (Current Path)');
+      expect(previewHtml.text).toContain('After (Proposed AI Adaptation)');
+      expect(previewHtml.text).toContain('Stage 1');
+      expect(previewHtml.text).toContain('Requires:');
+      expect(previewHtml.text).toContain('Unlocks:');
 
       const jsonPathRes = await dispatch(app1, 'GET', '/path', {
         headers: { cookie: userCookie, accept: 'application/json' }
@@ -822,6 +827,85 @@ describe('HTTP workflow, validation, isolation, and restart persistence', () => 
       expect(afterRestartHtml.text).toContain('catalog API');
     } finally {
       db2.close();
+    }
+  });
+
+  it('renders M7 landing page, masked recovery controls, empty-target readiness, and preserved advisor inputs on failure', async () => {
+    const db = openDatabase(':memory:');
+    const app = createApp({ db, catalog });
+
+    try {
+      // Anonymous landing page renders Blueprint Slate overview without workspace or recovery code
+      const anonHome = await dispatch(app, 'GET', '/');
+      expect(anonHome.status).toBe(200);
+      expect(anonHome.text).toContain('Bridge your current skills to your next engineering stack');
+      expect(anonHome.text).toContain('Create Profile');
+      expect(anonHome.text).toContain('Recover Saved Profile');
+
+      // Create empty-target profile
+      const createRes = await dispatch(app, 'POST', '/profile', {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          displayLabel: 'M7 Empty Target User',
+          specialization: 'ai_engineering',
+          experienceYears: '3',
+          experienceSummary: 'Python services',
+          goalType: 'project',
+          goalPresetId: '',
+          applyPreset: 'false',
+          goalDescription: 'Custom AI project'
+        }).toString()
+      });
+      expect(createRes.status).toBe(303);
+      const cookie = extractSessionCookie(createRes.headers);
+
+      // Authenticated landing page shows active workspace card without exposing recovery code
+      const authedHome = await dispatch(app, 'GET', '/', { headers: { cookie } });
+      expect(authedHome.status).toBe(200);
+      expect(authedHome.text).toContain('Active Workspace Ready');
+      expect(authedHome.text).toContain('M7 Empty Target User');
+      expect(authedHome.text).toContain('No targets');
+      expect(authedHome.text).not.toContain('SB-••••');
+
+      // Profile page visually masks recovery code by default and exposes reveal/copy & quick-fill controls
+      const profileHtml = await dispatch(app, 'GET', '/profile', { headers: { cookie } });
+      expect(profileHtml.status).toBe(200);
+      expect(profileHtml.text).toContain('>SB-••••-••••-••••-');
+      expect(profileHtml.text).toContain('id="toggle-recovery-btn"');
+      expect(profileHtml.text).toContain('id="copy-recovery-btn"');
+      expect(profileHtml.text).toContain('data-quick-fill="backend-to-ai"');
+
+      // Gap page displays "No targets" rather than "100%" when 0 targets are configured
+      const gapHtml = await dispatch(app, 'GET', '/gap', { headers: { cookie } });
+      expect(gapHtml.status).toBe(200);
+      expect(gapHtml.text).toContain('No targets');
+      expect(gapHtml.text).toContain('No targets configured.');
+
+      // Add target SQL (92) and request unconfigured AI advisor -> preserves learner form inputs
+      await dispatch(app, 'POST', '/gap/targets/add', {
+        headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          skillId: '92',
+          targetLevel: '3',
+          rationale: 'Database foundation'
+        }).toString()
+      });
+
+      const failedProposalHtml = await dispatch(app, 'POST', '/path/advisor/propose', {
+        headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          mode: 'time_bounded',
+          hoursPerWeek: '7',
+          learnerNote: 'Focus on query plans'
+        }).toString()
+      });
+      expect(failedProposalHtml.status).toBe(503);
+      expect(failedProposalHtml.text).toContain('AI Advisor Unavailable');
+      expect(failedProposalHtml.text).toContain('value="7"');
+      expect(failedProposalHtml.text).toContain('value="Focus on query plans"');
+      expect(failedProposalHtml.text).toContain('value="time_bounded" selected');
+    } finally {
+      db.close();
     }
   });
 });

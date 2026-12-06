@@ -6,6 +6,7 @@ import {
   validatePrerequisiteGraph
 } from '../src/domain/path-engine.js';
 import { APPLICATION_PREREQUISITES, getPresetById } from '../src/domain/presets.js';
+import { resolveStepTemplate } from '../src/domain/task-templates.js';
 import { loadTaxonomyFromFile } from '../src/domain/taxonomy.js';
 import type { DeveloperProfile, PrerequisiteMap } from '../src/domain/types.js';
 
@@ -193,6 +194,51 @@ describe('Deterministic learning-path engine (M4)', () => {
           }
         }
       }
+    }
+  });
+
+  it('provides curated educational tasks and verified official links across all specializations without stale unmet warnings', () => {
+    const curatedSkillIds = [
+      '559', // Prompt Engineering
+      '1319', // RAG
+      '1574', // AI Engineering
+      '385', // Machine Learning
+      '221', // API
+      '377', // REST API
+      '1203', // JWT
+      '179', // Data Engineering
+      '204', // Linux
+      '97', // Bash
+      '113', // Next.js
+      '5', // MySQL
+      'ext:llm-evaluation',
+      'ext:etl-orchestration',
+      'ext:web-accessibility',
+      'ext:model-evaluation'
+    ];
+
+    for (const id of curatedSkillIds) {
+      const skill = catalog.byId.get(id)!;
+      expect(skill).toBeDefined();
+      const resolved = resolveStepTemplate(skill, 3);
+      expect(resolved.practicalTask.length).toBeGreaterThan(25);
+      expect(resolved.completionCondition.length).toBeGreaterThan(25);
+    }
+
+    expect(resolveStepTemplate(catalog.byId.get('113')!, 3).resource?.url).toBe('https://nextjs.org/docs');
+    expect(resolveStepTemplate(catalog.byId.get('559')!, 3).resource).toBeNull();
+    expect(resolveStepTemplate(catalog.byId.get('1319')!, 3).resource).toBeNull();
+
+    const profile = makeProfile({
+      specialization: 'ai_engineering',
+      goalDescription: 'Build AI RAG service',
+      targetCompetencies: [
+        { skillId: '1319', targetLevel: 3, source: 'preset', rationale: 'Retrieval grounding' }
+      ]
+    });
+    const plan = generateLearningPath(profile, catalog);
+    for (const step of plan.steps) {
+      expect(step.whyNeeded).not.toContain('currently unmet');
     }
   });
 });

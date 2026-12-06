@@ -134,7 +134,7 @@ export function analyzeSkillGaps(profile: DeveloperProfile, catalog: SkillCatalo
   const totalTargetPoints = items.reduce((sum, item) => sum + item.targetLevel, 0);
   const coveredPoints = items.reduce((sum, item) => sum + Math.min(item.currentLevel, item.targetLevel), 0);
   const readinessPercent =
-    totalTargetPoints === 0 ? 100 : Math.round((coveredPoints / totalTargetPoints) * 100);
+    totalTargetPoints === 0 ? 0 : Math.round((coveredPoints / totalTargetPoints) * 100);
 
   return {
     profileId: profile.id,

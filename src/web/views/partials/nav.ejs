@@ -1,20 +1,24 @@
     <header class="site-header">
+      <a href="#main-content" class="skip-link">Skip to main content</a>
       <div class="container header-inner">
         <div class="brand">
           <a href="/" class="brand-link">StackBridge</a>
-          <span class="brand-tag">TypeScript (Node.js) · Shared Learning Engine</span>
+          <span class="brand-tag">TypeScript (Node.js) · Cross-Stack Learning Engine</span>
         </div>
         <nav class="main-nav" aria-label="Primary navigation">
-          <a href="/profile" class="nav-link <%= activeNav === 'profile' ? 'is-active' : '' %>">
+          <a href="/" class="nav-link <%= activeNav === 'home' ? 'is-active' : '' %>" <%= activeNav === 'home' ? 'aria-current="page"' : '' %>>
+            Overview
+          </a>
+          <a href="/profile" class="nav-link <%= activeNav === 'profile' ? 'is-active' : '' %>" <%= activeNav === 'profile' ? 'aria-current="page"' : '' %>>
             1. Profile &amp; Goal
           </a>
-          <a href="/gap" class="nav-link <%= activeNav === 'gap' ? 'is-active' : '' %>">
+          <a href="/gap" class="nav-link <%= activeNav === 'gap' ? 'is-active' : '' %>" <%= activeNav === 'gap' ? 'aria-current="page"' : '' %>>
             2. Gap Analysis
           </a>
-          <a href="/path" class="nav-link <%= activeNav === 'path' ? 'is-active' : '' %>">
+          <a href="/path" class="nav-link <%= activeNav === 'path' ? 'is-active' : '' %>" <%= activeNav === 'path' ? 'aria-current="page"' : '' %>>
             3. Learning Path
           </a>
         </nav>
       </div>
     </header>
-    <main class="container main-content">
+    <main id="main-content" class="container main-content" tabindex="-1">

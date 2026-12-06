@@ -108,4 +108,20 @@ describe('Shared gap-analysis engine', () => {
 
     expect(() => analyzeSkillGaps(profile, catalog)).toThrowError(InvalidSkillError);
   });
+
+  it('returns 0 readinessPercent when no target competencies are configured', () => {
+    const profile = makeProfile({
+      existingSkills: [{ skillId: '75', level: 4, yearsExperience: 5, selfReported: true }],
+      targetCompetencies: []
+    });
+
+    const result = analyzeSkillGaps(profile, catalog);
+    expect(result.summary).toEqual({
+      totalTargets: 0,
+      missingCount: 0,
+      insufficientCount: 0,
+      satisfiedCount: 0,
+      readinessPercent: 0
+    });
+  });
 });

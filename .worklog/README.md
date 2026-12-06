@@ -160,7 +160,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `OpenRouterAdapter` in `src/ai/openrouter-adapter.ts` pinned to `https://openrouter.ai/api/v1/chat/completions` and `openrouter/free`, reading `OPENROUTER_API_KEY` from env, enforcing `max_tokens: 4096`, `reasoning.effort: 'low'`, `require_parameters: true`, strict JSON schema, timeout cancellation, no auto-retries, and safe non-sensitive diagnostics (duration, model, finish reason, usage, failure category).
 - **Why:** Guarantees zero runtime spend, keeps the app functional when unconfigured, and enables diagnosing free-pool truncation/rate limits without logging secrets or prompts. Trade-off: free-pool latency/rate-limit variability handled via graceful fallback.
 - **Agent's role:** Project owner verified live `openrouter/free` behavior; FORGE built `OpenRouterAdapter` with dependency injection and mocked failure tests.
-- **Commits:** pending M6 commit
+- **Commits:** `f3326ab`
 - **Looking back:** Clean isolation between runtime zero-cost adapter and paid coding-agent subscription.
 
 ### D11. Validated AI proposal preview/apply with deterministic failure recovery
@@ -172,9 +172,20 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Sparse Zod schema (`AiSparseProposalSchema`, max 4 `stepEdits`, short bounded strings, optional `priorityOrder`) reconstructed on the server and protected in `ai_proposals` by `proposalDigest`, `baseRevision`, and a SHA-256 `progress_fingerprint` over step keys, hashes, and completion states (`409` on staleness).
 - **Why:** Cuts output tokens sharply so free models finish cleanly, preserves unchanged fields/completion conditions by default, and blocks stale proposals even when step completions change without incrementing `revision`. Trade-off: caps per-proposal step edits at 4.
 - **Agent's role:** Owner caught live truncation on `openrouter/free` and SENTINEL caught completion-staleness; FORGE implemented sparse diff reconstruction and progress-fingerprint verification with regression tests.
-- **Commits:** pending M6 commit
+- **Commits:** `f3326ab`
 - **Looking back:** Sparse diffs fit `openrouter/free` budgets while keeping deterministic core 100% intact.
+
+### D12. Blueprint Slate UX, roadmap visibility, and curated educational content
+
+- **When:** day 4 (M7)
+- **Area:** product UX / curriculum content
+- **Context:** Accepted M1–M6 baseline (`f3326ab`) passed all capability checks but started at `/profile`, displayed raw recovery codes, showed `100%` on empty targets, lacked stage/unlock roadmap cues and AI Before/After comparison, and covered 23 curated skills.
+- **Options considered:** Heavy frontend JS framework with client-side charts; static SSR Blueprint/Editorial Slate UI refinements with progressive native DOM/CSS controls and expanded server-rendered domain content.
+- **Choice:** Added SSR Blueprint/Slate landing page (`/`), presentation-masked recovery code (`SB-••••-••••-••••-XXXX`) with Reveal/Copy, synthetic quick-fill demos, `0%` / `No targets` empty-target fix, topological `stage` depth + `Requires`/`Unlocks` chips, curated exercises for 39 skills (`CURATED_SKILL_COUNT`), and side-by-side AI `Before`/`After` diffs.
+- **Why:** Improves demo clarity, screen-sharing safety, accessibility, and curriculum depth across all specializations without new dependencies or altering M1–M6 persistence/security invariants. Trade-off: changing curated completion strings creates new `requirementHash` values, intentionally preserving older completions in history.
+- **Agent's role:** FORGE proposed and implemented M7 UI/content refinements; awaiting independent SENTINEL verification.
+- **Commits:** pending M7 commit
 
 ## Anything else
 
-- All 5 core capabilities (M1–M6) are implemented; automated tests mock OpenRouter HTTP calls, while live `openrouter/free` verification runs locally with the owner's key.
+- All M1–M7 features run cleanly offline (`$0.00` runtime spend; openrouter/free tested live by owner on `f3326ab`, mocked in Vitest); coding assistance used the owner's Google AI Pro subscription.

@@ -261,9 +261,19 @@ export interface PathRevisionDiff {
   summary: string;
 }
 
+export interface StepPrerequisiteStatus {
+  skillId: string;
+  skillName: string;
+  requiredLevel: ProficiencyLevel;
+  status: 'completed' | 'pending';
+}
+
 export interface LearningStepView extends LearningStepSpec {
   state: LearningStepState;
+  stage: number;
   blockedBy: Array<{ stepKey: string; skillId: string; skillName: string }>;
+  unlocks: Array<{ stepKey: string; skillId: string; skillName: string }>;
+  prerequisiteStatuses: StepPrerequisiteStatus[];
   isNextRecommended: boolean;
   completedAt: string | null;
   selfReported: true;
@@ -275,6 +285,7 @@ export interface LearningPathProgressSummary {
   availableSteps: number;
   blockedSteps: number;
   completionPercent: number;
+  stageCount: number;
 }
 
 export interface HistoricalStepCompletion {

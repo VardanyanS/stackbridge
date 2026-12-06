@@ -34,8 +34,13 @@
   <section class="summary-strip">
     <div class="stat-card">
       <div class="stat-label">Target Readiness</div>
-      <div class="stat-value"><%= analysis.summary.readinessPercent %>%</div>
-      <div class="stat-sub"><%= analysis.summary.totalTargets %> target skills</div>
+      <% if (analysis.summary.totalTargets === 0) { %>
+        <div class="stat-value">No targets</div>
+        <div class="stat-sub">Add targets or apply a preset</div>
+      <% } else { %>
+        <div class="stat-value"><%= analysis.summary.readinessPercent %>%</div>
+        <div class="stat-sub"><%= analysis.summary.totalTargets %> target skills (proficiency-weighted)</div>
+      <% } %>
     </div>
     <div class="stat-card stat-missing">
       <div class="stat-label">Missing Skills</div>
@@ -53,6 +58,38 @@
       <div class="stat-sub">Meets or exceeds target</div>
     </div>
   </section>
+
+  <% if (analysis.summary.totalTargets > 0) { %>
+    <% const totalT = analysis.summary.totalTargets; %>
+    <% const satPct = Math.round((analysis.summary.satisfiedCount / totalT) * 100); %>
+    <% const insPct = Math.round((analysis.summary.insufficientCount / totalT) * 100); %>
+    <% const misPct = Math.max(0, 100 - satPct - insPct); %>
+    <section class="card progress-visual-card">
+      <div class="section-header-inline">
+        <strong>Proficiency-Weighted Target Readiness</strong>
+        <span class="micro-note">
+          Calculated from target proficiency points covered by your self-reported skills (<%= analysis.summary.readinessPercent %>%).
+        </span>
+      </div>
+      <div
+        class="segmented-bar"
+        role="progressbar"
+        aria-label="Target skill coverage"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="<%= analysis.summary.readinessPercent %>"
+      >
+        <% if (satPct > 0) { %><span class="seg seg-satisfied" style="width: <%= satPct %>%"></span><% } %>
+        <% if (insPct > 0) { %><span class="seg seg-insufficient" style="width: <%= insPct %>%"></span><% } %>
+        <% if (misPct > 0) { %><span class="seg seg-missing" style="width: <%= misPct %>%"></span><% } %>
+      </div>
+      <div class="bar-legend">
+        <span class="legend-item"><span class="dot dot-satisfied"></span> Satisfied (<%= analysis.summary.satisfiedCount %>)</span>
+        <span class="legend-item"><span class="dot dot-insufficient"></span> Needs Improvement (<%= analysis.summary.insufficientCount %>)</span>
+        <span class="legend-item"><span class="dot dot-missing"></span> Missing (<%= analysis.summary.missingCount %>)</span>
+      </div>
+    </section>
+  <% } %>
 
   <section class="card goal-banner">
     <div class="goal-banner-info">
@@ -80,6 +117,9 @@
         </select>
         <button type="submit" class="btn btn-secondary btn-sm">Apply Preset</button>
       </div>
+      <p class="micro-note">
+        Applying a preset updates specialization and goal description while retaining your existing skills and custom targets.
+      </p>
     </form>
   </section>
 
@@ -92,7 +132,10 @@
 
       <% if (analysis.items.length === 0) { %>
         <div class="empty-inline">
-          <p>No target competencies selected yet. Apply a goal preset above or add target skills on the right.</p>
+          <p>
+            <strong>No targets configured.</strong> Choose a goal preset above to seed curated competencies,
+            or search and add individual target skills on the right.
+          </p>
         </div>
       <% } else { %>
         <div class="gap-list">
@@ -175,7 +218,9 @@
               type="search"
               placeholder="Filter by name, ID, or taxonomy..."
               data-skill-filter="#targetSkillId"
+              data-filter-status="#target-filter-status"
             />
+            <span id="target-filter-status" class="micro-note" aria-live="polite"></span>
           </div>
 
           <div class="form-row">

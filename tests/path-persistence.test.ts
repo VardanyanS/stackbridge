@@ -454,4 +454,57 @@ describe('Persistent learning paths, progress tracking, and revision preservatio
 
     migratedDb.close();
   });
+
+  it('computes roadmap stage depth, unlocks, live prerequisiteStatuses, and preserves completion history on template changes', () => {
+    const db = openDatabase(':memory:');
+    const profileSvc = new ProfileService(db, catalog);
+
+    const legacyResolver: StepTemplateResolver = (skill, currentLevel, targetLevel) => ({
+      ...resolveStepTemplate(skill, currentLevel, targetLevel),
+      completionCondition: `Old template condition for ${skill.name}`
+    });
+    const legacyPathSvc = new LearningPathService(db, catalog, legacyResolver);
+    const updatedPathSvc = new LearningPathService(db, catalog);
+    const session = generateSessionToken();
+
+    const profile = profileSvc.saveProfileForSession(session, {
+      displayLabel: 'Roadmap Builder',
+      specialization: 'backend',
+      experienceYears: 1,
+      experienceSummary: 'Scripting basics',
+      goalType: 'project',
+      goalPresetId: null,
+      goalDescription: 'Build PostgreSQL backend',
+      applyPreset: false,
+      existingSkills: [],
+      targetCompetencies: [{ skillId: '14', targetLevel: 3, source: 'custom', rationale: 'Primary DB' }]
+    });
+
+    const initial = legacyPathSvc.recalculatePathForProfile(profile);
+    expect(initial.progress.stageCount).toBe(2);
+    const sqlStep = initial.steps.find((s) => s.skillId === '92')!;
+    const pgStep = initial.steps.find((s) => s.skillId === '14')!;
+    expect(sqlStep.stage).toBe(1);
+    expect(sqlStep.unlocks.map((u) => u.skillId)).toEqual(['14']);
+    expect(pgStep.stage).toBe(2);
+    expect(pgStep.prerequisiteStatuses[0]).toMatchObject({ skillId: '92', status: 'pending' });
+
+    const afterSql = legacyPathSvc.completeStep(profile, sqlStep.stepKey, initial.revision);
+    expect(afterSql.steps.find((s) => s.skillId === '14')?.prerequisiteStatuses[0]).toMatchObject({
+      skillId: '92',
+      status: 'completed'
+    });
+
+    // Recalculating with updated template changes SQL requirementHash, preserving old completion in history cleanly
+    const refreshedProfile = profileSvc.getProfileBySession(session)!;
+    const migratedView = updatedPathSvc.recalculatePathForProfile(refreshedProfile, afterSql.revision);
+    expect(migratedView.steps.find((s) => s.skillId === '92')?.completionCondition).not.toBe(
+      sqlStep.completionCondition
+    );
+    expect(sqlStep.requirementHash).not.toBe(migratedView.steps.find((s) => s.skillId === '92')?.requirementHash);
+    expect(migratedView.historicalCompletions.map((h) => h.stepKey)).toContain(sqlStep.stepKey);
+    expect(migratedView.steps.find((s) => s.skillId === '92')?.state).toBe('available');
+
+    db.close();
+  });
 });

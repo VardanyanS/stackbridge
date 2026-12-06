@@ -43,8 +43,27 @@
       </div>
       <div class="recovery-box">
         <div class="recovery-label">Private Recovery Code</div>
-        <code class="recovery-code"><%= profile.recoveryCode %></code>
-        <p class="micro-note">Save this code to recover your profile if browser cookies are cleared.</p>
+        <% const maskedRecovery = `SB-••••-••••-••••-${profile.recoveryCode.slice(-4)}`; %>
+        <div class="recovery-code-row">
+          <code
+            id="recovery-code-display"
+            class="recovery-code"
+            data-masked="<%= maskedRecovery %>"
+            data-revealed="<%= profile.recoveryCode %>"
+            data-visible="false"
+          ><%= maskedRecovery %></code>
+          <button
+            type="button"
+            id="toggle-recovery-btn"
+            class="btn btn-secondary btn-sm"
+            aria-expanded="false"
+            aria-controls="recovery-code-display"
+          >Reveal</button>
+          <button type="button" id="copy-recovery-btn" class="btn btn-ghost btn-sm">Copy</button>
+        </div>
+        <p id="recovery-copy-status" class="micro-note" aria-live="polite">
+          Masked for screen sharing (presentation privacy only). Save this code if browser cookies are cleared.
+        </p>
       </div>
     </div>
     <form method="post" action="/profile/reset-session" class="inline-form">
@@ -55,7 +74,15 @@
 
 <div class="grid-two-col">
   <section class="card">
-    <h2><%= profile ? 'Edit Profile & Goal' : 'Create Developer Profile' %></h2>
+    <div class="section-header-inline">
+      <h2><%= profile ? 'Edit Profile & Goal' : 'Create Developer Profile' %></h2>
+      <div class="quick-fill-bar" role="group" aria-label="Synthetic quick-fill presets">
+        <span class="micro-note">Synthetic demo fill:</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-quick-fill="backend-to-ai">Backend &rarr; AI</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-quick-fill="frontend-to-fullstack">Frontend &rarr; Full-Stack</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-quick-fill="scripting-to-devops">Scripts &rarr; DevOps</button>
+      </div>
+    </div>
     <form method="post" action="/profile" class="stack-form">
       <div class="form-row">
         <label for="displayLabel">Synthetic Alias</label>
@@ -131,6 +158,7 @@
                 data-spec="<%= preset.specialization %>"
                 data-goal-type="<%= preset.goalType %>"
                 data-summary="<%= preset.summary %>"
+                data-comp-count="<%= preset.competencies.length %>"
                 <%= formValues.goalPresetId === preset.id ? 'selected' : '' %>
               >
                 <%= preset.title %>
@@ -139,6 +167,8 @@
           </select>
         </div>
       </div>
+
+      <p id="preset-preview-note" class="micro-note" aria-live="polite"></p>
 
       <div class="form-row checkbox-row">
         <input type="hidden" name="applyPreset" value="false" />
@@ -179,7 +209,9 @@
           type="search"
           placeholder="Search skills (e.g. Python, TypeScript, SQL, Docker)..."
           data-skill-filter=".existing-skill-select"
+          data-filter-status="#existing-filter-status"
         />
+        <span id="existing-filter-status" class="micro-note" aria-live="polite"></span>
       </div>
 
       <div id="existing-skills-list" class="skill-rows">
@@ -248,7 +280,7 @@
   </section>
 
   <aside class="stack-aside">
-    <section class="card">
+    <section id="recover-profile" class="card">
       <h3>Recover Saved Profile</h3>
       <p class="micro-note">
         Returning in a new browser or after clearing cookies? Enter your private recovery code to restore your profile.

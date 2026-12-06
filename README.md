@@ -35,7 +35,7 @@ npm run build
 npm start
 ```
 
-- Default application URL: `http://localhost:3000` (`/profile`, `/gap`, `/path`, `/health`, `/api/skills/search`)
+- Default application URL: `http://localhost:3000` (`/`, `/profile`, `/gap`, `/path`, `/health`, `/api/skills/search`)
 - Optional environment variables (see [.env.example](.env.example)):
   - `PORT` (default: `3000`)
   - `DB_PATH` (default: `data/local/stackbridge.db`)
@@ -49,6 +49,7 @@ npm start
 
 - **Without credentials:** Start with `npm run dev` or `npm start` without setting `OPENROUTER_API_KEY`. All profile, gap-analysis, learning-path, and progress-tracking workflows work normally. Requesting AI adaptation displays a clear notice that `OPENROUTER_API_KEY` is unconfigured and preserves the deterministic path.
 - **With optional OpenRouter key:** Copy `.env.example` to `.env` (never commit `.env`), set `OPENROUTER_API_KEY`, and run with environment variables loaded (for example `node --no-warnings=ExperimentalWarning --env-file=.env dist/web/server.js` after `npm run build`).
+- **Cost accountability:** Coding-agent assistance during development used the owner's paid **Google AI Pro** subscription, while runtime application AI calls exclusively target OpenRouter's free router (`openrouter/free`) with **`$0.00` observed runtime API expenditure** and zero paid fallback routing.
 
 ## Free-Model Restrictions, Privacy & Failure Behavior
 
@@ -56,12 +57,13 @@ npm start
 - **Privacy limitations:** Requesting AI adaptation sends non-sensitive learning context (specialization, experience years/summary, goal, skill proficiency labels, adaptation preference, and active learning-path steps) to OpenRouter. Session tokens, recovery codes, database IDs, aliases, emails, local paths, and API credentials are never included in provider payloads.
 - **Failure behavior:** If OpenRouter is unconfigured, times out, hits rate/credit limits (`401`/`402`/`429`), returns empty/truncated content, or produces malformed/prerequisite-violating JSON, the proposal is rejected in full, the active learning path and learner progress remain untouched, and a friendly non-technical fallback notice is shown (never presenting deterministic fallback text as genuine AI output).
 
-## Implemented Capabilities (M1–M6)
+## Implemented Capabilities (M1–M7)
 
-1. **Developer Profile & Goal Configuration (`/profile`):** Session-scoped SQLite profiles with private recovery codes and self-reported proficiency ratings (`1`–`4`).
-2. **Official Skill Taxonomy & Gap Analysis (`/gap`):** Strict validation of [skills.json](skills.json) + 4 explicit `ext:` extensions, configuration-driven presets across all specializations, and one shared deterministic gap engine.
-3. **Deterministic Learning Path & Progress Management (`/path`):** Topological prerequisite ordering, transitive prerequisite inclusion, learner-reported step completion/reopening, blocked-step & stale-revision checks, and composite-identity history retention.
-4. **Validated AI Advisor (`/path`):** Project-first, background-tailored, eligible-step reprioritization, and weekly-time adaptation modes with server-side proposal preview, digest/revision verification, transactional apply/dismiss, and graceful deterministic fallback.
+1. **Overview & Guided Onboarding (`/`):** Blueprint/Editorial Slate landing page presenting StackBridge's shared learning engine, curated exercise coverage (`39` curated competencies across `104` total skills), active workspace resume summary (never exposing recovery codes), and 3-step onboarding flow.
+2. **Developer Profile & Goal Configuration (`/profile`):** Session-scoped SQLite profiles, presentation-masked private recovery codes with explicit `Reveal` / `Copy` controls, synthetic quick-fill demo profiles, preset competency preview notes, and self-reported proficiency ratings (`1`–`4`).
+3. **Official Skill Taxonomy & Gap Analysis (`/gap`):** Strict validation of [skills.json](skills.json) + 4 explicit `ext:` extensions, configuration-driven presets across all specializations, proficiency-weighted segmented readiness bar, honest empty-target status (`No targets`), and live target filter counts.
+4. **Deterministic Learning Path & Roadmap Management (`/path`):** Topological prerequisite ordering with stage depth (`Stage 1..N`), live `Requires` / `Unlocks` relationship badges, elevated `Start Here` next-step action card, curated hands-on tasks with verified documentation links (or explicit self-guided labels), learner-reported step completion/reopening, blocked-step & stale-revision checks, and composite-identity history retention.
+5. **Validated AI Advisor (`/path`):** Project-first, background-tailored, eligible-step reprioritization, and weekly-time adaptation modes with side-by-side `Before` vs `After` proposal comparison, input preservation on errors, digest/revision/progress-fingerprint verification, transactional apply/dismiss, and graceful deterministic fallback.
 
 ## Skill Model Boundaries
 
