@@ -67,6 +67,21 @@ CREATE TABLE IF NOT EXISTS learning_step_completions (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (profile_id, step_key, requirement_hash)
 );
+
+CREATE TABLE IF NOT EXISTS ai_proposals (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  base_revision INTEGER NOT NULL,
+  progress_fingerprint TEXT NOT NULL DEFAULT '',
+  adaptation_mode TEXT NOT NULL,
+  hours_per_week INTEGER,
+  model_used TEXT NOT NULL,
+  proposal_json TEXT NOT NULL,
+  proposal_digest TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'dismissed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
 interface TableInfoRow {
@@ -116,6 +131,18 @@ function migrateLearningStepCompletionsIdentity(db: SqliteDb): void {
   });
 }
 
+function migrateAiProposalsProgressFingerprint(db: SqliteDb): void {
+  const columns = db.prepare('PRAGMA table_info(ai_proposals);').all() as unknown as TableInfoRow[];
+  const hasFingerprint = columns.some((col) => col.name === 'progress_fingerprint');
+  if (hasFingerprint) {
+    return;
+  }
+
+  runInTransaction(db, () => {
+    db.exec(`ALTER TABLE ai_proposals ADD COLUMN progress_fingerprint TEXT NOT NULL DEFAULT '';`);
+  });
+}
+
 export function openDatabase(dbPath: string): SqliteDb {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -128,6 +155,7 @@ export function openDatabase(dbPath: string): SqliteDb {
   }
   db.exec(SCHEMA_SQL);
   migrateLearningStepCompletionsIdentity(db);
+  migrateAiProposalsProgressFingerprint(db);
   return db;
 }
 

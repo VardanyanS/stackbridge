@@ -4,7 +4,7 @@
 
 ## Objective
 
-StackBridge provides a **shared learning engine** for technology professionals across **ML, AI, frontend, backend, full-stack, data engineering, and DevOps** specializations (plus custom goals). Starting from a learner's self-reported skills and target goal (role, project, or new stack), it computes deterministic skill gaps, generates prerequisite-ordered learning paths, tracks learner-reported progress and path revisions, and prepares the foundation for validated AI path adaptation (M6).
+StackBridge provides a **shared learning engine** for technology professionals across **ML, AI, frontend, backend, full-stack, data engineering, and DevOps** specializations (plus custom goals). Starting from a learner's self-reported skills and target goal (role, project, or new stack), it computes deterministic skill gaps, generates prerequisite-ordered learning paths, tracks learner-reported progress and path revisions, and offers schema-validated AI path adaptation with graceful deterministic fallback.
 
 ## Selected Stack & Architecture
 
@@ -13,7 +13,7 @@ StackBridge provides a **shared learning engine** for technology professionals a
 - **Web & validation:** Express 5, EJS, HTML, CSS, minimal client-side JavaScript, Zod
 - **Persistence:** Node.js 24 built-in `node:sqlite` (`DatabaseSync`) storing runtime data under `data/local/` (excluded from Git)
 - **Testing & CI:** Vitest, GitHub Actions (`.github/workflows/ci.yml`)
-- **LLM integration:** Not yet integrated (deferred to M6; deterministic engine handles baseline gap analysis and learning paths)
+- **AI Advisor runtime:** OpenRouter (`openrouter/free` exclusively, via native `fetch` with strict JSON schema validation and deterministic fallback)
 
 ## Local Setup & Run Commands
 
@@ -23,11 +23,11 @@ StackBridge provides a **shared learning engine** for technology professionals a
 # 1. Install dependencies
 npm install
 
-# 2. Run type checking and automated tests
+# 2. Run type checking and automated tests (no API key required)
 npm run typecheck
 npm test
 
-# 3. Run in development mode (auto-reloads on changes)
+# 3. Run in development mode (without credentials — deterministic mode)
 npm run dev
 
 # 4. Build and run the production bundle
@@ -36,32 +36,40 @@ npm start
 ```
 
 - Default application URL: `http://localhost:3000` (`/profile`, `/gap`, `/path`, `/health`, `/api/skills/search`)
-- Optional environment variables:
+- Optional environment variables (see [.env.example](.env.example)):
   - `PORT` (default: `3000`)
   - `DB_PATH` (default: `data/local/stackbridge.db`)
   - `SKILLS_PATH` (default: `skills.json`)
+  - `OPENROUTER_API_KEY` (optional; leave unset to run purely deterministically)
+  - `OPENROUTER_MODEL` (restricted strictly to `openrouter/free`)
+  - `OPENROUTER_TIMEOUT_MS` (default: `20000`, bounded `1000`–`45000`)
+  - `OPENROUTER_MAX_TOKENS` (default: `4096`, bounded `512`–`4096`)
 
-## Implemented Capabilities (Build 2: M1–M5)
+### Running Without Credentials vs. With Optional OpenRouter Key
 
-1. **Developer Profile & Goal Configuration (`/profile`):**
-   - Create, edit, and recover synthetic developer profiles persisted in SQLite (`data/local/`).
-   - Session-scoped via an `HttpOnly` `sb_session` cookie plus a private recovery code (`SB-XXXX-XXXX-XXXX-XXXX`) with transactional session-token rotation on recovery.
-   - Explicitly marks learner skill levels (`1`–`4`) as **self-reported**.
-2. **Official Skill Taxonomy & Gap Analysis (`/gap`):**
-   - Loads and validates [skills.json](skills.json) unchanged (uniqueness, valid `parent_id` references, acyclicity) and pairs it with 4 explicit `ext:` application extensions without inventing official IDs.
-   - Configuration-driven goal presets across all supported specializations plus custom goals.
-   - One shared deterministic gap-analysis engine classifying target competencies into **Missing**, **Needs Improvement**, and **Satisfied**, with searchable target addition, target level updates, removal, and explanations.
-3. **Deterministic Learning Path & Progress Management (`/path`):**
-   - Topological prerequisite-ordered learning path across all specializations using `APPLICATION_PREREQUISITES`, automatically pulling in unsatisfied transitive prerequisites with clear explanations, curated/fallback practical tasks, completion conditions, approximate effort estimates, and reviewed official docs links where available.
-   - Persistent learner-reported step completion and reopening in SQLite, blocked-step enforcement, optimistic `expectedRevision` checks, next-recommended step selection, path recalculation diff summaries, and historical completion retention when steps are removed or materially changed.
+- **Without credentials:** Start with `npm run dev` or `npm start` without setting `OPENROUTER_API_KEY`. All profile, gap-analysis, learning-path, and progress-tracking workflows work normally. Requesting AI adaptation displays a clear notice that `OPENROUTER_API_KEY` is unconfigured and preserves the deterministic path.
+- **With optional OpenRouter key:** Copy `.env.example` to `.env` (never commit `.env`), set `OPENROUTER_API_KEY`, and run with environment variables loaded (for example `node --no-warnings=ExperimentalWarning --env-file=.env dist/web/server.js` after `npm run build`).
+
+## Free-Model Restrictions, Privacy & Failure Behavior
+
+- **Free-model restriction:** Runtime AI requests target `https://openrouter.ai/api/v1/chat/completions` exclusively with `model: "openrouter/free"`. Paid models and paid fallback routing are explicitly rejected (`paid_model_rejected`).
+- **Privacy limitations:** Requesting AI adaptation sends non-sensitive learning context (specialization, experience years/summary, goal, skill proficiency labels, adaptation preference, and active learning-path steps) to OpenRouter. Session tokens, recovery codes, database IDs, aliases, emails, local paths, and API credentials are never included in provider payloads.
+- **Failure behavior:** If OpenRouter is unconfigured, times out, hits rate/credit limits (`401`/`402`/`429`), returns empty/truncated content, or produces malformed/prerequisite-violating JSON, the proposal is rejected in full, the active learning path and learner progress remain untouched, and a friendly non-technical fallback notice is shown (never presenting deterministic fallback text as genuine AI output).
+
+## Implemented Capabilities (M1–M6)
+
+1. **Developer Profile & Goal Configuration (`/profile`):** Session-scoped SQLite profiles with private recovery codes and self-reported proficiency ratings (`1`–`4`).
+2. **Official Skill Taxonomy & Gap Analysis (`/gap`):** Strict validation of [skills.json](skills.json) + 4 explicit `ext:` extensions, configuration-driven presets across all specializations, and one shared deterministic gap engine.
+3. **Deterministic Learning Path & Progress Management (`/path`):** Topological prerequisite ordering, transitive prerequisite inclusion, learner-reported step completion/reopening, blocked-step & stale-revision checks, and composite-identity history retention.
+4. **Validated AI Advisor (`/path`):** Project-first, background-tailored, eligible-step reprioritization, and weekly-time adaptation modes with server-side proposal preview, digest/revision verification, transactional apply/dismiss, and graceful deterministic fallback.
 
 ## Skill Model Boundaries
 
 StackBridge strictly separates four concepts:
 
 1. **Official skill identities and taxonomy:** [skills.json](skills.json) (`id`, `name`, `parent_id`) is the canonical skill catalog and grouping taxonomy.
-2. **Application-defined target competencies:** Target skill profiles for roles, projects, and specializations mapped onto `skills.json` IDs and explicit `ext:` extensions.
-3. **Application-defined learning prerequisites:** Directed prerequisite edges maintained in application code (`src/domain/presets.ts`), distinct from `skills.json` `parent_id` grouping.
+2. **Application-defined target competencies:** Target skill profiles mapped onto `skills.json` IDs and explicit `ext:` extensions.
+3. **Application-defined learning prerequisites:** Directed prerequisite edges in `src/domain/presets.ts`, distinct from `skills.json` `parent_id` grouping.
 4. **Hackathon implementation-stack eligibility:** [STACK_TIERS.md](STACK_TIERS.md) governs competition stack tiers (`Close`, `Medium`, `Far`) only and is never used as a learning prerequisite graph.
 
 ## Competition Context & Governance
@@ -71,8 +79,3 @@ StackBridge strictly separates four concepts:
 - Official stack tiers table: [STACK_TIERS.md](STACK_TIERS.md)
 - Engineering decision log: [.worklog/README.md](.worklog/README.md)
 - Agent governance: [AGENTS.md](AGENTS.md), [.agents/FORGE.md](.agents/FORGE.md), [.agents/SENTINEL.md](.agents/SENTINEL.md)
-
-## Implementation Status
-
-- **Completed:** M0 (governance & starter archive), M1 (foundation & CI), M2 (persistent session-scoped profiles), M3 (validated taxonomy, presets, & gap analysis), M4 (deterministic learning path engine), M5 (persistent progress, prerequisite blocking, & revision tracking).
-- **Not yet implemented:** M6 (validated AI-assisted path adaptation + deterministic failure fallback).

@@ -702,3 +702,66 @@ textarea:focus {
 .historical-list {
   margin-top: 0.5rem;
 }
+
+.badge-ai {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.alert-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+.ai-advisor-card {
+  border-top: 4px solid #6d28d9;
+}
+
+.privacy-notice {
+  margin: 0.45rem 0 0.85rem;
+}
+
+.advisor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ai-applied-banner {
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+}
+
+.proposal-preview-box {
+  margin-top: 1.1rem;
+  padding: 1rem;
+  border-radius: 8px;
+  background: #faf5ff;
+  border: 1px solid #d8b4fe;
+}
+
+.proposal-impact-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.88rem;
+  margin: 0.65rem 0;
+}
+
+.proposal-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0.75rem 0;
+}
+
+.proposal-step-item {
+  background: #ffffff;
+  border: 1px solid #e9d5ff;
+  border-radius: 6px;
+  padding: 0.75rem;
+}

@@ -67,6 +67,17 @@
       <% } %>
       <h2><%= profile.displayLabel %></h2>
       <p><%= profile.goalDescription %></p>
+      <% if (pathView.aiAdaptation) { %>
+        <div class="ai-applied-banner">
+          <span class="badge badge-ai">AI-Adapted Path</span>
+          <span class="badge badge-muted">Model: <%= pathView.aiAdaptation.modelUsed %></span>
+          <span class="badge badge-muted">Mode: <%= getAdaptationModeLabel(pathView.aiAdaptation.mode) %></span>
+          <p class="micro-note">
+            <strong>Adaptation summary:</strong> <%= pathView.aiAdaptation.summary %>
+            (<%= pathView.aiAdaptation.sequencingRationale %>)
+          </p>
+        </div>
+      <% } %>
     </div>
     <form method="post" action="/path/recalculate" class="inline-form">
       <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
@@ -169,6 +180,133 @@
       <% } %>
     </section>
 
+    <section class="card ai-advisor-card">
+      <div class="section-header-inline">
+        <div>
+          <span class="badge badge-ai">AI Advisor · openrouter/free</span>
+          <h2>AI-Assisted Path Adaptation</h2>
+        </div>
+        <% if (aiConfigured) { %>
+          <span class="badge badge-satisfied">Provider Ready (Free Tier Only)</span>
+        <% } else { %>
+          <span class="badge badge-muted">Unconfigured (Deterministic Fallback Active)</span>
+        <% } %>
+      </div>
+
+      <p class="micro-note privacy-notice">
+        <strong>Privacy notice:</strong> Requesting AI adaptation sends your specialization, experience summary, goal,
+        self-reported skill labels, and active path steps to OpenRouter (<code>openrouter/free</code>).
+        Session tokens, recovery codes, database IDs, and credentials are never sent.
+      </p>
+
+      <% if (advisorFailureMessage) { %>
+        <div class="alert alert-warning" role="status">
+          <strong>AI Advisor Unavailable — Deterministic Baseline Preserved:</strong>
+          <%= advisorFailureMessage %>
+        </div>
+      <% } %>
+
+      <form method="post" action="/path/advisor/propose" class="advisor-form">
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="advisorMode">Adaptation Focus</label>
+            <select id="advisorMode" name="mode" required>
+              <% for (const mode of adaptationModes) { %>
+                <option value="<%= mode.id %>">
+                  <%= mode.label %> — <%= mode.description %>
+                </option>
+              <% } %>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="hoursPerWeek">Weekly Study Hours (Optional, 1–40)</label>
+            <input id="hoursPerWeek" name="hoursPerWeek" type="number" min="1" max="40" placeholder="e.g. 8" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="learnerNote">Preference Note (Optional, non-sensitive)</label>
+          <input
+            id="learnerNote"
+            name="learnerNote"
+            type="text"
+            maxlength="240"
+            placeholder="e.g. Prefer hands-on API exercises over theory"
+          />
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-sm">Request AI Adaptation Preview</button>
+        </div>
+      </form>
+
+      <% if (pendingProposal) { %>
+        <div class="proposal-preview-box">
+          <div class="section-header-inline">
+            <div>
+              <span class="badge badge-ai">AI-Generated Proposal Preview</span>
+              <span class="badge badge-muted">Model: <%= pendingProposal.modelUsed %></span>
+              <span class="badge badge-muted">Mode: <%= pendingProposal.modeLabel %></span>
+            </div>
+            <span class="micro-note">Base Revision #<%= pendingProposal.baseRevision %></span>
+          </div>
+
+          <p class="gap-explanation"><strong>Proposed Summary:</strong> <%= pendingProposal.summary %></p>
+          <p class="gap-explanation"><strong>Sequencing Rationale:</strong> <%= pendingProposal.sequencingRationale %></p>
+
+          <div class="proposal-impact-strip">
+            <span><strong>Modified steps:</strong> <%= pendingProposal.modifiedStepCount %> (<%= pendingProposal.unchangedStepCount %> unchanged preserved)</span>
+            <span><strong>Reordered steps:</strong> <%= pendingProposal.reorderedCount %></span>
+            <span><strong>Completed steps preserved:</strong> <%= pendingProposal.preservedCompletedCount %></span>
+            <span><strong>Condition updates:</strong> <%= pendingProposal.materialConditionChangesCount %></span>
+          </div>
+
+          <% if (pendingProposal.affectedCompletedSteps.length > 0) { %>
+            <div class="alert alert-warning">
+              <strong>Progress impact notice:</strong> Applying this proposal modifies completion conditions for
+              completed step(s): <%= pendingProposal.affectedCompletedSteps.join(', ') %>.
+              Prior completion records remain preserved in history, and the revised requirements will require fresh learner completion.
+            </div>
+          <% } %>
+
+          <div class="proposal-step-list">
+            <% for (const stepChange of pendingProposal.steps) { %>
+              <div class="proposal-step-item">
+                <div class="gap-title-row">
+                  <strong><%= stepChange.skillName %></strong>
+                  <span class="badge badge-muted">
+                    Order: #<%= stepChange.currentOrder %> &rarr; #<%= stepChange.proposedOrder %>
+                  </span>
+                  <% if (stepChange.materiallyChangesCondition) { %>
+                    <span class="badge badge-insufficient">Updated Completion Condition</span>
+                  <% } %>
+                </div>
+                <p class="micro-note"><strong>Tailored task:</strong> <%= stepChange.tailoredTask %></p>
+                <p class="micro-note"><strong>Explanation:</strong> <%= stepChange.improvedExplanation %></p>
+                <% if (stepChange.adaptedCompletionCondition) { %>
+                  <p class="micro-note">
+                    <strong>New completion condition:</strong> <%= stepChange.adaptedCompletionCondition %>
+                  </p>
+                <% } %>
+              </div>
+            <% } %>
+          </div>
+
+          <div class="form-actions">
+            <form method="post" action="/path/advisor/apply" class="inline-form">
+              <input type="hidden" name="proposalId" value="<%= pendingProposal.proposalId %>" />
+              <input type="hidden" name="proposalDigest" value="<%= pendingProposal.proposalDigest %>" />
+              <input type="hidden" name="expectedRevision" value="<%= pathView.revision %>" />
+              <button type="submit" class="btn btn-primary btn-sm">Apply AI Adaptation</button>
+            </form>
+            <form method="post" action="/path/advisor/dismiss" class="inline-form">
+              <input type="hidden" name="proposalId" value="<%= pendingProposal.proposalId %>" />
+              <input type="hidden" name="proposalDigest" value="<%= pendingProposal.proposalDigest %>" />
+              <button type="submit" class="btn btn-secondary btn-sm">Dismiss Proposal</button>
+            </form>
+          </div>
+        </div>
+      <% } %>
+    </section>
+
     <section class="card">
       <div class="section-header-inline">
         <h2>Ordered Learning Steps (<%= pathView.steps.length %>)</h2>
@@ -202,6 +340,10 @@
                 <span class="badge badge-official">Official #<%= step.officialId %></span>
               <% } else { %>
                 <span class="badge badge-extension">App Extension</span>
+              <% } %>
+
+              <% if (step.aiTailored) { %>
+                <span class="badge badge-ai">AI-Tailored</span>
               <% } %>
 
               <span class="badge badge-muted"><%= step.estimatedEffort %></span>

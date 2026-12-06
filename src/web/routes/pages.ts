@@ -1,19 +1,28 @@
 import { Router, type Request, type Response } from 'express';
 import { ZodError } from 'zod';
+import type { ProposalPreview } from '../../domain/ai-advisor.js';
 import { InvalidSkillError } from '../../domain/gap-engine.js';
 import { LearningPathConfigError } from '../../domain/path-engine.js';
 import { GOAL_PRESETS, getPresetById } from '../../domain/presets.js';
 import { searchSkills } from '../../domain/taxonomy.js';
 import {
+  ADAPTATION_MODE_LIST,
   GOAL_TYPE_LIST,
   PROFICIENCY_LEVELS,
   SPECIALIZATION_LIST,
+  getAdaptationModeLabel,
   getProficiencyLabel,
   getSpecializationLabel,
   type DeveloperProfile,
   type LearningPathView,
   type SkillCatalog
 } from '../../domain/types.js';
+import {
+  AiAdvisorService,
+  ProposalNotFoundError,
+  StaleProgressProposalError,
+  TamperedProposalError
+} from '../../services/ai-advisor-service.js';
 import {
   BlockedStepError,
   LearningPathService,
@@ -26,9 +35,12 @@ import {
   generateSessionToken
 } from '../../services/profile-service.js';
 import {
+  AdvisorRequestSchema,
   PathRecalculateSchema,
   ProfileRecoverSchema,
   ProfileUpsertSchema,
+  ProposalActionSchema,
+  ProposalDismissSchema,
   StepActionSchema,
   TargetSkillAddSchema,
   TargetSkillRemoveSchema,
@@ -243,13 +255,13 @@ function formatErrorMessage(error: unknown): { status: number; message: string }
     const field = first?.path.length ? `${first.path.join('.')}: ` : '';
     return { status: 400, message: `${field}${first?.message ?? 'Invalid request data.'}` };
   }
-  if (error instanceof InvalidSkillError || error instanceof ValidationDomainError) {
+  if (error instanceof InvalidSkillError || error instanceof ValidationDomainError || error instanceof TamperedProposalError) {
     return { status: 400, message: error.message };
   }
-  if (error instanceof ProfileNotFoundError) {
+  if (error instanceof ProfileNotFoundError || error instanceof ProposalNotFoundError) {
     return { status: 404, message: error.message };
   }
-  if (error instanceof StalePathError || error instanceof BlockedStepError) {
+  if (error instanceof StalePathError || error instanceof StaleProgressProposalError || error instanceof BlockedStepError) {
     return { status: 409, message: error.message };
   }
   if (error instanceof LearningPathConfigError) {
@@ -258,9 +270,30 @@ function formatErrorMessage(error: unknown): { status: number; message: string }
   return { status: 500, message: 'Unexpected server error.' };
 }
 
+function mapAdvisorFailureStatus(reason: string): number {
+  if (reason === 'no_active_steps') {
+    return 400;
+  }
+  if (reason === 'stale_progress') {
+    return 409;
+  }
+  if (
+    reason === 'empty_response' ||
+    reason === 'truncated_response' ||
+    reason === 'malformed_json' ||
+    reason === 'invalid_schema' ||
+    reason === 'invalid_proposal' ||
+    reason === 'no_meaningful_changes'
+  ) {
+    return 422;
+  }
+  return 503;
+}
+
 export function createPagesRouter(
   profileService: ProfileService,
   pathService: LearningPathService,
+  aiAdvisorService: AiAdvisorService,
   catalog: SkillCatalog
 ): Router {
   const router = Router();
@@ -327,18 +360,32 @@ export function createPagesRouter(
       status?: number;
       profile: ReturnType<ProfileService['getProfileBySession']>;
       pathView: LearningPathView | null;
+      pendingProposal?: ProposalPreview | null;
+      advisorFailureMessage?: string | null;
       errorMessage?: string | null;
       successMessage?: string | null;
     }
   ): void => {
     const status = options.status ?? 200;
+    const pendingProposal =
+      options.pendingProposal !== undefined
+        ? options.pendingProposal
+        : options.profile && options.pathView
+          ? aiAdvisorService.getPendingProposalForProfile(options.profile, options.pathView)
+          : null;
+
     res.status(status).render('path', {
       pageTitle: 'Learning Path & Progress — StackBridge',
       activeNav: 'path',
       profile: options.profile,
       pathView: options.pathView,
+      pendingProposal,
+      adaptationModes: ADAPTATION_MODE_LIST,
+      aiConfigured: aiAdvisorService.isProviderConfigured,
+      getAdaptationModeLabel,
       getSpecializationLabel,
       getPresetById,
+      advisorFailureMessage: options.advisorFailureMessage ?? null,
       errorMessage: options.errorMessage ?? null,
       successMessage: options.successMessage ?? null
     });
@@ -348,9 +395,10 @@ export function createPagesRouter(
     res.status(200).json({
       status: 'ok',
       service: 'stackbridge',
-      milestones: 'M1-M5',
+      milestones: 'M1-M6',
       officialSkills: catalog.officialCount,
-      extensionSkills: catalog.extensionCount
+      extensionSkills: catalog.extensionCount,
+      aiAdvisorConfigured: aiAdvisorService.isProviderConfigured
     });
   });
 
@@ -590,13 +638,15 @@ export function createPagesRouter(
     const sessionToken = getSessionToken(req);
     const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
     const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+    const pendingProposal =
+      profile && pathView ? aiAdvisorService.getPendingProposalForProfile(profile, pathView) : null;
 
     if (prefersJson(req)) {
       if (!profile || !pathView) {
         res.status(404).json({ error: 'No saved profile exists for this session.' });
         return;
       }
-      res.status(200).json({ learningPath: pathView });
+      res.status(200).json({ learningPath: pathView, pendingProposal });
       return;
     }
 
@@ -611,9 +661,15 @@ export function createPagesRouter(
           : 'Step reopened and path progress updated.';
     } else if (req.query.recalculated === '1') {
       successMessage = 'Learning path recalculated from your current profile and target goals.';
+    } else if (req.query.proposal === 'ready') {
+      successMessage = 'AI adaptation proposal preview generated. Review before applying.';
+    } else if (req.query.proposal === 'applied') {
+      successMessage = 'AI adaptation applied to your learning path.';
+    } else if (req.query.proposal === 'dismissed') {
+      successMessage = 'AI proposal dismissed. Your current learning path was kept unchanged.';
     }
 
-    renderPathView(res, { profile, pathView, successMessage });
+    renderPathView(res, { profile, pathView, pendingProposal, successMessage });
   });
 
   router.post('/path/steps/complete', (req, res) => {
@@ -684,6 +740,108 @@ export function createPagesRouter(
         return;
       }
       res.redirect(303, '/path?recalculated=1');
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
+    }
+  });
+
+  router.post('/path/advisor/propose', async (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = AdvisorRequestSchema.parse(req.body ?? {});
+      const result = await aiAdvisorService.requestAdaptation(profile, parsed);
+
+      if (!result.ok) {
+        const failureStatus = mapAdvisorFailureStatus(result.reason);
+        const pathView = pathService.getLearningPathForProfile(profile);
+        if (prefersJson(req)) {
+          res.status(failureStatus).json({
+            ok: false,
+            reason: result.reason,
+            error: result.userMessage,
+            learningPath: pathView
+          });
+          return;
+        }
+        renderPathView(res, {
+          status: failureStatus,
+          profile,
+          pathView,
+          advisorFailureMessage: result.userMessage
+        });
+        return;
+      }
+
+      if (prefersJson(req)) {
+        res.status(200).json({ ok: true, preview: result.preview });
+        return;
+      }
+      res.redirect(303, '/path?proposal=ready');
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
+    }
+  });
+
+  router.post('/path/advisor/apply', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = ProposalActionSchema.parse(req.body ?? {});
+      const updated = aiAdvisorService.applyProposal(
+        profile,
+        parsed.proposalId,
+        parsed.proposalDigest,
+        parsed.expectedRevision
+      );
+      if (prefersJson(req)) {
+        res.status(200).json({ learningPath: updated });
+        return;
+      }
+      res.redirect(303, '/path?proposal=applied');
+    } catch (error) {
+      const { status, message } = formatErrorMessage(error);
+      if (prefersJson(req)) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      const pathView = profile ? pathService.getLearningPathForProfile(profile) : null;
+      renderPathView(res, { status, profile, pathView, errorMessage: message });
+    }
+  });
+
+  router.post('/path/advisor/dismiss', (req, res) => {
+    const sessionToken = getSessionToken(req);
+    const profile = sessionToken ? profileService.getProfileBySession(sessionToken) : null;
+    try {
+      if (!profile) {
+        throw new ProfileNotFoundError();
+      }
+      const parsed = ProposalDismissSchema.parse(req.body ?? {});
+      aiAdvisorService.dismissProposal(profile, parsed.proposalId, parsed.proposalDigest);
+      if (prefersJson(req)) {
+        res.status(200).json({ ok: true });
+        return;
+      }
+      res.redirect(303, '/path?proposal=dismissed');
     } catch (error) {
       const { status, message } = formatErrorMessage(error);
       if (prefersJson(req)) {

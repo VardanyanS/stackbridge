@@ -37,8 +37,8 @@ The first command should list the commits for that decision. The second should s
 |---|---|
 | Stack you built in | TypeScript (Node.js 24) |
 | Interface (API, CLI, UI, other) | Web UI + HTTP routes (Express 5, EJS, HTML/CSS, minimal client-side JS) |
-| Coding agent(s) and model(s) | Antigravity (FORGE & SENTINEL; Gemini) |
-| LLM used in the agent feature | TBD (to be finalized in M6) |
+| Coding agent(s) and model(s) | Antigravity (FORGE & SENTINEL; Gemini; Antigravity Free initially, Google AI Pro after free quota exhaustion) |
+| LLM used in the agent feature | OpenRouter (`openrouter/free` — $0.00 runtime cost, separate from coding-agent subscription) |
 | Extensions built, if any | None yet |
 
 ## Decisions
@@ -64,7 +64,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Modular monolith using strict TypeScript, Node.js 24, Express 5, EJS templates, HTML/CSS, minimal client-side JS, Zod validation, Vitest tests, and GitHub Actions CI.
 - **Why:** Server-rendered EJS provides a clear demo UI from a single build and server process while keeping core domain modules independently testable in Vitest. Trade-off: simpler client interactivity than a full SPA.
 - **Agent's role:** Project owner selected the stack and architecture; FORGE scaffolded the Express/EJS/Zod/Vitest app and CI workflow in M1.
-- **Commits:** `0528161`, `d224100`
+- **Commits:** `0528161`, `d224100`, `c92c633`
 - **Looking back:** Clean fit; keeping Views and Domain cleanly separated made testing fast.
 
 ### D3. Shared learning engine with deterministic baseline and validated AI fallback
@@ -76,7 +76,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** One shared learning engine computing deterministic gap analysis and baseline learning paths across all specializations, paired with validated AI adaptation in M6 that degrades gracefully to the baseline. `STACK_TIERS.md` is excluded from learning prerequisites.
 - **Why:** Prevents duplicated track logic, keeps core flows reliable offline or on LLM error, and preserves `skills.json` as canonical taxonomy. Trade-off: application must maintain its own competency and prerequisite mappings.
 - **Agent's role:** SENTINEL highlighted taxonomy/prerequisite risks; FORGE implemented `src/domain/presets.ts` and `src/domain/gap-engine.ts` uniformly across all specializations.
-- **Commits:** `0528161`, `d224100`
+- **Commits:** `0528161`, `d224100`, `c92c633`
 - **Looking back:** Single gap algorithm handled all 7 presets + custom goals with zero specialization branching.
 
 ### D4. Local SQLite persistence under `data/local/`
@@ -88,7 +88,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** SQLite persistence under `data/local/`, excluded via `.gitignore` along with SQLite sidecar files.
 - **Why:** Embedded transactional storage avoids external setup while cleanly supporting progress updates and path re-planning. Trade-off: requires driver selection in M1 (resolved in D5).
 - **Agent's role:** Project owner specified SQLite under `data/local/`; FORGE implemented `src/db/sqlite.ts` and enforced `.gitignore` exclusions.
-- **Commits:** `0528161`, `d224100`
+- **Commits:** `0528161`, `d224100`, `c92c633`
 - **Looking back:** Works reliably across restarts.
 
 ### D5. Use Node.js 24 built-in `node:sqlite` (`DatabaseSync`) for persistence
@@ -100,7 +100,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Built-in `node:sqlite` (`DatabaseSync`) with explicit transactions and WAL mode for file-backed DBs.
 - **Why:** Zero extra dependencies and zero `node-gyp` issues while keeping queries synchronous and typed. Trade-off: emits Node's `ExperimentalWarning` unless `--no-warnings=ExperimentalWarning` is passed in `dev`/`start`.
 - **Agent's role:** FORGE verified `node:sqlite` on Node 24.14.1, implemented `src/db/sqlite.ts`, and verified restart persistence in Vitest.
-- **Commits:** `d224100`
+- **Commits:** `d224100`, `c92c633`
 - **Looking back:** Fast and zero install friction.
 
 ### D6. Session-scoped profiles with private recovery codes
@@ -136,7 +136,7 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Topological sort in `src/domain/path-engine.ts` (3-color cycle/reference validation, `unblocksCount` + name tie-breaking) paired with compact templates in `src/domain/task-templates.ts`.
 - **Why:** Guarantees prerequisite-first ordering and reproducible paths across all specializations while omitting external URLs when no curated official doc exists. Trade-off: equal-priority parallel steps sort deterministically by name.
 - **Agent's role:** FORGE implemented `path-engine.ts`, `task-templates.ts`, and 6 unit tests covering cycles, transitive prerequisites, and cross-specialization paths.
-- **Commits:** pending M4–M5 commit
+- **Commits:** `c92c633`
 - **Looking back:** Cleanly separates learning order from `skills.json` taxonomy and `STACK_TIERS.md`.
 
 ### D9. Composite completion identity and revision-checked progress persistence
@@ -148,9 +148,33 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Persist `learning_paths` (`revision`, `last_change_json`) and `learning_step_completions` with `PRIMARY KEY (profile_id, step_key, requirement_hash)`, transactional migration in `src/db/sqlite.ts`, and identity-scoped mutations in `LearningPathService`.
 - **Why:** Prevents new completions at the same `stepKey` from overwriting prior completion history while preserving equivalent progress across reorders and retaining historical records on reopen/removal. Trade-off: step forms carry `expectedRevision`.
 - **Agent's role:** FORGE implemented `LearningPathService` and `/path` routes/view; SENTINEL caught the `(profile_id, step_key)` overwrite defect (B2-F01), and FORGE upgraded the primary key, migration, and identity-scoped queries.
-- **Commits:** pending M4–M5 commit
+- **Commits:** `c92c633`
 - **Looking back:** Prevents subtle overwrite, stale-form, and orphaned-completion bugs.
+
+### D10. OpenRouter free-only provider adapter with zero-cost safeguards
+
+- **When:** day 3
+- **Area:** architecture / security
+- **Context:** Needed an LLM runtime for M6 with $0.00 API cost and no paid fallback routing or exposed credentials.
+- **Options considered:** Paid OpenAI/Gemini APIs; local model weights; OpenRouter `openrouter/free` adapter over native `fetch` with strict model pinning.
+- **Choice:** `OpenRouterAdapter` in `src/ai/openrouter-adapter.ts` pinned to `https://openrouter.ai/api/v1/chat/completions` and `openrouter/free`, reading `OPENROUTER_API_KEY` from env, enforcing `max_tokens: 4096`, `reasoning.effort: 'low'`, `require_parameters: true`, strict JSON schema, timeout cancellation, no auto-retries, and safe non-sensitive diagnostics (duration, model, finish reason, usage, failure category).
+- **Why:** Guarantees zero runtime spend, keeps the app functional when unconfigured, and enables diagnosing free-pool truncation/rate limits without logging secrets or prompts. Trade-off: free-pool latency/rate-limit variability handled via graceful fallback.
+- **Agent's role:** Project owner verified live `openrouter/free` behavior; FORGE built `OpenRouterAdapter` with dependency injection and mocked failure tests.
+- **Commits:** pending M6 commit
+- **Looking back:** Clean isolation between runtime zero-cost adapter and paid coding-agent subscription.
+
+### D11. Validated AI proposal preview/apply with deterministic failure recovery
+
+- **When:** day 3
+- **Area:** architecture / data
+- **Context:** Live testing on `openrouter/free` showed full-path generation (`stepAdaptations` for every step) truncated (`finish_reason: "length"`), while AI adaptation must still tailor paths safely without breaking prerequisites or weakening requirements.
+- **Options considered:** Full-path generation across all steps; chat-only advice; compact sparse diff contract (`priorityOrder` + up to 4 concise `stepEdits`) with server-side deterministic reconstruction and `ai_proposals` preview/apply.
+- **Choice:** Sparse Zod schema (`AiSparseProposalSchema`, max 4 `stepEdits`, short bounded strings, optional `priorityOrder`) reconstructed on the server and protected in `ai_proposals` by `proposalDigest`, `baseRevision`, and a SHA-256 `progress_fingerprint` over step keys, hashes, and completion states (`409` on staleness).
+- **Why:** Cuts output tokens sharply so free models finish cleanly, preserves unchanged fields/completion conditions by default, and blocks stale proposals even when step completions change without incrementing `revision`. Trade-off: caps per-proposal step edits at 4.
+- **Agent's role:** Owner caught live truncation on `openrouter/free` and SENTINEL caught completion-staleness; FORGE implemented sparse diff reconstruction and progress-fingerprint verification with regression tests.
+- **Commits:** pending M6 commit
+- **Looking back:** Sparse diffs fit `openrouter/free` budgets while keeping deterministic core 100% intact.
 
 ## Anything else
 
-- Build 2 covers M1–M5; M6 (validated AI path adaptation and failure fallback) remains unimplemented.
+- All 5 core capabilities (M1–M6) are implemented; automated tests mock OpenRouter HTTP calls, while live `openrouter/free` verification runs locally with the owner's key.

@@ -1,9 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { OpenRouterAdapter, type LlmProviderAdapter } from '../ai/openrouter-adapter.js';
 import type { SqliteDb } from '../db/sqlite.js';
 import { validatePresetsCatalog } from '../domain/presets.js';
 import type { SkillCatalog } from '../domain/types.js';
+import { AiAdvisorService } from '../services/ai-advisor-service.js';
 import { LearningPathService } from '../services/learning-path-service.js';
 import { ProfileService } from '../services/profile-service.js';
 import { createPagesRouter } from './routes/pages.js';
@@ -11,9 +13,10 @@ import { createPagesRouter } from './routes/pages.js';
 export interface CreateAppOptions {
   db: SqliteDb;
   catalog: SkillCatalog;
+  llmAdapter?: LlmProviderAdapter;
 }
 
-export function createApp({ db, catalog }: CreateAppOptions): Express {
+export function createApp({ db, catalog, llmAdapter }: CreateAppOptions): Express {
   validatePresetsCatalog(catalog);
 
   const app = express();
@@ -30,7 +33,10 @@ export function createApp({ db, catalog }: CreateAppOptions): Express {
 
   const profileService = new ProfileService(db, catalog);
   const pathService = new LearningPathService(db, catalog);
-  app.use(createPagesRouter(profileService, pathService, catalog));
+  const resolvedAdapter = llmAdapter ?? new OpenRouterAdapter({ apiKey: null });
+  const aiAdvisorService = new AiAdvisorService(db, catalog, pathService, resolvedAdapter);
+
+  app.use(createPagesRouter(profileService, pathService, aiAdvisorService, catalog));
 
   app.use((_req, res) => {
     res.status(404).render('error', {

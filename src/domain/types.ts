@@ -190,9 +190,48 @@ export interface LearningStepSpec {
   completionCondition: string;
   estimatedEffort: string;
   resource: LearningResource | null;
+  aiTailored?: boolean;
 }
 
 export type LearningPathStatus = 'active' | 'goal_satisfied' | 'no_targets';
+
+export const ADAPTATION_MODE_LIST = [
+  {
+    id: 'project_first',
+    label: 'Project-first learning',
+    description: 'Orient practical tasks around building an end-to-end project aligned with your goal.'
+  },
+  {
+    id: 'background_tailored',
+    label: 'Tailor to background',
+    description: 'Frame exercises and explanations around your existing experience and stack.'
+  },
+  {
+    id: 'reprioritize_eligible',
+    label: 'Prioritize eligible steps',
+    description: 'Re-order eligible steps within prerequisite constraints to maximize early momentum.'
+  },
+  {
+    id: 'time_bounded',
+    label: 'Adapt to weekly study time',
+    description: 'Scope tasks and pacing to match your available weekly study hours.'
+  }
+] as const;
+
+export type AdaptationMode = (typeof ADAPTATION_MODE_LIST)[number]['id'];
+
+export function getAdaptationModeLabel(mode: AdaptationMode): string {
+  return ADAPTATION_MODE_LIST.find((m) => m.id === mode)?.label ?? mode;
+}
+
+export interface AppliedAiMetadata {
+  proposalId: string;
+  mode: AdaptationMode;
+  modelUsed: string;
+  summary: string;
+  sequencingRationale: string;
+  appliedAt: string;
+}
 
 export interface LearningPathPlan {
   profileId: string;
@@ -202,6 +241,7 @@ export interface LearningPathPlan {
   goalDescription: string;
   status: LearningPathStatus;
   generatedAt: string;
+  aiAdaptation?: AppliedAiMetadata | null;
   steps: LearningStepSpec[];
 }
 
@@ -258,6 +298,7 @@ export interface LearningPathView {
   status: LearningPathStatus;
   generatedAt: string;
   updatedAt: string;
+  aiAdaptation: AppliedAiMetadata | null;
   progress: LearningPathProgressSummary;
   nextRecommendedStep: LearningStepView | null;
   steps: LearningStepView[];

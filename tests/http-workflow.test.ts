@@ -622,4 +622,206 @@ describe('HTTP workflow, validation, isolation, and restart persistence', () => 
       db2.close();
     }
   });
+
+  it('M6 HTTP workflow: starts without API key, degrades gracefully, and supports AI preview/apply/dismiss across restarts', async () => {
+    const dbPath = createTempDbPath();
+
+    // 1. Unconfigured app starts cleanly and fails gracefully without API key
+    const dbUnconfigured = openDatabase(dbPath);
+    const appUnconfigured = createApp({ db: dbUnconfigured, catalog });
+    let userCookie = '';
+    try {
+      const healthRes = await dispatch(appUnconfigured, 'GET', '/health');
+      expect(healthRes.status).toBe(200);
+      expect(JSON.parse(healthRes.text).aiAdvisorConfigured).toBe(false);
+
+      const createRes = await dispatch(appUnconfigured, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'M6 HTTP Learner',
+          specialization: 'backend',
+          experienceYears: 2,
+          experienceSummary: 'Python scripts',
+          goalType: 'project',
+          goalPresetId: null,
+          goalDescription: 'Build PostgreSQL backend',
+          applyPreset: false,
+          existingSkills: [],
+          targetCompetencies: [{ skillId: '14', targetLevel: 3, source: 'custom', rationale: 'DB' }]
+        })
+      });
+      expect(createRes.status).toBe(200);
+      userCookie = extractSessionCookie(createRes.headers);
+
+      const fallbackRes = await dispatch(appUnconfigured, 'POST', '/path/advisor/propose', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ mode: 'project_first', hoursPerWeek: 6, learnerNote: '' })
+      });
+      expect(fallbackRes.status).toBe(503);
+      const fallbackJson = JSON.parse(fallbackRes.text) as { ok: boolean; reason: string; error: string };
+      expect(fallbackJson.ok).toBe(false);
+      expect(fallbackJson.reason).toBe('missing_api_key');
+    } finally {
+      dbUnconfigured.close();
+    }
+
+    // 2. Configured app with injected mock LLM supports preview, dismiss, apply, and tamper/isolation protection
+    const mockProposalJson = JSON.stringify({
+      summary: 'Tailor PostgreSQL to a 6 hr/wk catalog API project.',
+      sequencingRationale: 'Keep SQL prerequisite before PostgreSQL.',
+      priorityOrder: null,
+      stepEdits: [
+        {
+          stepKey: '14@L3',
+          tailoredTask: 'Provision PostgreSQL schemas and EXPLAIN checks for your catalog API.',
+          improvedExplanation: 'Applies SQL directly to your catalog API backend target.',
+          adaptedCompletionCondition: null
+        }
+      ]
+    });
+
+    const db1 = openDatabase(dbPath);
+    const app1 = createApp({
+      db: db1,
+      catalog,
+      llmAdapter: {
+        isConfigured: true,
+        generateStructuredAdvice: async () => ({
+          ok: true,
+          rawContent: mockProposalJson,
+          modelUsed: 'baidu/ernie-5.5-flash-preview:free',
+          finishReason: 'stop',
+          diagnostics: {
+            durationMs: 320,
+            modelReturned: 'baidu/ernie-5.5-flash-preview:free',
+            finishReason: 'stop',
+            failureCategory: null,
+            usage: { promptTokens: 160, completionTokens: 78, totalTokens: 238, reasoningTokens: 24 }
+          }
+        })
+      }
+    });
+
+    try {
+      const proposeRes = await dispatch(app1, 'POST', '/path/advisor/propose', {
+        headers: {
+          cookie: userCookie,
+          'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+          mode: 'project_first',
+          hoursPerWeek: '6',
+          learnerNote: 'Catalog API project'
+        }).toString()
+      });
+      expect(proposeRes.status).toBe(303);
+      expect(proposeRes.headers.location).toBe('/path?proposal=ready');
+
+      const previewHtml = await dispatch(app1, 'GET', '/path', { headers: { cookie: userCookie } });
+      expect(previewHtml.status).toBe(200);
+      expect(previewHtml.text).toContain('AI-Generated Proposal Preview');
+      expect(previewHtml.text).toContain('baidu/ernie-5.5-flash-preview:free');
+      expect(previewHtml.text).toContain('Privacy notice:');
+
+      const jsonPathRes = await dispatch(app1, 'GET', '/path', {
+        headers: { cookie: userCookie, accept: 'application/json' }
+      });
+      const jsonPathData = JSON.parse(jsonPathRes.text) as {
+        learningPath: { revision: number };
+        pendingProposal: { proposalId: string; proposalDigest: string };
+      };
+      const { proposalId, proposalDigest } = jsonPathData.pendingProposal;
+      const rev = jsonPathData.learningPath.revision;
+
+      // Cross-session isolation: another user cannot apply
+      const otherCreate = await dispatch(app1, 'POST', '/profile', {
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          displayLabel: 'Other User',
+          specialization: 'frontend',
+          experienceYears: 1,
+          experienceSummary: 'CSS',
+          goalType: 'role',
+          goalPresetId: 'frontend-engineer-role',
+          goalDescription: 'Frontend',
+          applyPreset: true,
+          existingSkills: []
+        })
+      });
+      const otherCookie = extractSessionCookie(otherCreate.headers);
+      const crossApply = await dispatch(app1, 'POST', '/path/advisor/apply', {
+        headers: { cookie: otherCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ proposalId, proposalDigest, expectedRevision: 1 })
+      });
+      expect(crossApply.status).toBe(404);
+
+      // Tampered digest rejected with 400
+      const tamperApply = await dispatch(app1, 'POST', '/path/advisor/apply', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ proposalId, proposalDigest: 'f'.repeat(64), expectedRevision: rev })
+      });
+      expect(tamperApply.status).toBe(400);
+
+      // Dismiss proposal cleanly
+      const dismissRes = await dispatch(app1, 'POST', '/path/advisor/dismiss', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ proposalId, proposalDigest })
+      });
+      expect(dismissRes.status).toBe(200);
+
+      // Propose again, then complete a step -> revision stays unchanged, apply is rejected with 409
+      const propose2 = await dispatch(app1, 'POST', '/path/advisor/propose', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ mode: 'project_first', hoursPerWeek: 6, learnerNote: '' })
+      });
+      const p2 = JSON.parse(propose2.text).preview as { proposalId: string; proposalDigest: string };
+
+      const completeBeforeApply = await dispatch(app1, 'POST', '/path/steps/complete', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ stepKey: '92@L2', expectedRevision: rev })
+      });
+      expect(completeBeforeApply.status).toBe(200);
+      expect(JSON.parse(completeBeforeApply.text).learningPath.revision).toBe(rev);
+
+      const staleProgressApply = await dispatch(app1, 'POST', '/path/advisor/apply', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ proposalId: p2.proposalId, proposalDigest: p2.proposalDigest, expectedRevision: rev })
+      });
+      expect(staleProgressApply.status).toBe(409);
+      expect(JSON.parse(staleProgressApply.text).error).toContain('request a fresh');
+
+      // Propose fresh adaptation matching updated progress and apply cleanly
+      const propose3 = await dispatch(app1, 'POST', '/path/advisor/propose', {
+        headers: { cookie: userCookie, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ mode: 'project_first', hoursPerWeek: 6, learnerNote: '' })
+      });
+      const p3 = JSON.parse(propose3.text).preview as { proposalId: string; proposalDigest: string };
+
+      const applyRes = await dispatch(app1, 'POST', '/path/advisor/apply', {
+        headers: { cookie: userCookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          proposalId: p3.proposalId,
+          proposalDigest: p3.proposalDigest,
+          expectedRevision: String(rev)
+        }).toString()
+      });
+      expect(applyRes.status).toBe(303);
+      expect(applyRes.headers.location).toBe('/path?proposal=applied');
+    } finally {
+      db1.close();
+    }
+
+    // 3. Restart app and verify applied AI adaptation persisted in SQLite
+    const db2 = openDatabase(dbPath);
+    const app2 = createApp({ db: db2, catalog });
+    try {
+      const afterRestartHtml = await dispatch(app2, 'GET', '/path', { headers: { cookie: userCookie } });
+      expect(afterRestartHtml.status).toBe(200);
+      expect(afterRestartHtml.text).toContain('AI-Adapted Path');
+      expect(afterRestartHtml.text).toContain('AI-Tailored');
+      expect(afterRestartHtml.text).toContain('catalog API');
+    } finally {
+      db2.close();
+    }
+  });
 });

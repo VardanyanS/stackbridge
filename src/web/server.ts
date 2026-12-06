@@ -1,3 +1,4 @@
+import { OpenRouterAdapter } from '../ai/openrouter-adapter.js';
 import { loadConfig } from '../config/env.js';
 import { openDatabase } from '../db/sqlite.js';
 import { loadTaxonomyFromFile } from '../domain/taxonomy.js';
@@ -6,7 +7,14 @@ import { createApp } from './app.js';
 const config = loadConfig();
 const catalog = loadTaxonomyFromFile(config.skillsPath, true);
 const db = openDatabase(config.dbPath);
-const app = createApp({ db, catalog });
+const llmAdapter = new OpenRouterAdapter({
+  apiKey: config.openRouterApiKey,
+  model: config.openRouterModel,
+  timeoutMs: config.openRouterTimeoutMs,
+  maxTokens: config.openRouterMaxTokens
+});
+
+const app = createApp({ db, catalog, llmAdapter });
 
 const server = app.listen(config.port, () => {
   const address = server.address();

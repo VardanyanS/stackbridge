@@ -1,8 +1,14 @@
 import { runInTransaction, type SqliteDb } from '../db/sqlite.js';
-import { generateLearningPath, type StepTemplateResolver } from '../domain/path-engine.js';
+import type { ReconstructedProposal } from '../domain/ai-advisor.js';
+import {
+  computeRequirementHash,
+  generateLearningPath,
+  type StepTemplateResolver
+} from '../domain/path-engine.js';
 import { APPLICATION_PREREQUISITES } from '../domain/presets.js';
 import { resolveStepTemplate } from '../domain/task-templates.js';
 import type {
+  AppliedAiMetadata,
   DeveloperProfile,
   HistoricalStepCompletion,
   LearningPathPlan,
@@ -197,6 +203,7 @@ export class LearningPathService {
           now
         );
 
+      this.invalidatePendingProposals(profile.id, now);
       return this.getLearningPathForProfile(profile);
     });
   }
@@ -251,11 +258,101 @@ export class LearningPathService {
         stmt.run(now, profile.id, item.stepKey, item.requirementHash);
       }
 
+      this.invalidatePendingProposals(profile.id, now);
       return {
         view: this.getLearningPathForProfile(profile),
         cascadedCount: stepsToReopen.length - 1
       };
     });
+  }
+
+  applyAiAdaptationToPath(
+    profile: DeveloperProfile,
+    expectedRevision: number,
+    proposal: ReconstructedProposal,
+    aiMetadata: AppliedAiMetadata
+  ): LearningPathView {
+    const row = this.db
+      .prepare('SELECT profile_id, revision, path_json, last_change_json, updated_at FROM learning_paths WHERE profile_id = ?')
+      .get(profile.id) as LearningPathRow | undefined;
+
+    if (!row) {
+      throw new ValidationDomainError('No active learning path exists to adapt.');
+    }
+    if (row.revision !== expectedRevision) {
+      throw new StalePathError(expectedRevision, row.revision);
+    }
+
+    const prevPlan = JSON.parse(row.path_json) as LearningPathPlan;
+    const prevByKey = new Map(prevPlan.steps.map((s) => [s.stepKey, s]));
+    const sortedAdaptations = [...proposal.stepAdaptations].sort(
+      (a, b) => a.proposedOrder - b.proposedOrder
+    );
+
+    const adaptedSteps: LearningStepSpec[] = sortedAdaptations.map((adaptation) => {
+      const orig = prevByKey.get(adaptation.stepKey);
+      if (!orig) {
+        throw new ValidationDomainError(`Unknown step "${adaptation.stepKey}" in proposal.`);
+      }
+      const nextCondition =
+        adaptation.adaptedCompletionCondition !== null &&
+        adaptation.adaptedCompletionCondition.trim().length > 0
+          ? adaptation.adaptedCompletionCondition.trim()
+          : orig.completionCondition;
+      const nextHash = computeRequirementHash(orig.skillId, orig.targetLevel, nextCondition);
+
+      return {
+        ...orig,
+        order: adaptation.proposedOrder,
+        practicalTask: adaptation.tailoredTask,
+        whyNeeded: adaptation.improvedExplanation,
+        completionCondition: nextCondition,
+        requirementHash: nextHash,
+        aiTailored: adaptation.isModified
+      };
+    });
+
+    const timestamp = aiMetadata.appliedAt;
+    const nextRevision = row.revision + 1;
+    const newPlan: LearningPathPlan = {
+      ...prevPlan,
+      generatedAt: timestamp,
+      aiAdaptation: aiMetadata,
+      steps: adaptedSteps
+    };
+
+    const completions = this.loadCompletionRows(profile.id);
+    const completionByIdentity = new Map(
+      completions.map((c) => [completionIdentity(c.step_key, c.requirement_hash), c])
+    );
+
+    const diff = this.computeRevisionDiff(
+      prevPlan,
+      newPlan,
+      row.revision,
+      nextRevision,
+      completionByIdentity
+    );
+
+    this.db
+      .prepare(
+        `UPDATE learning_paths
+         SET revision = ?, path_json = ?, last_change_json = ?, updated_at = ?
+         WHERE profile_id = ?`
+      )
+      .run(nextRevision, JSON.stringify(newPlan), JSON.stringify(diff), timestamp, profile.id);
+
+    return this.buildLearningPathView(profile.id, nextRevision, newPlan, diff, timestamp, completions);
+  }
+
+  private invalidatePendingProposals(profileId: string, timestamp: string): void {
+    this.db
+      .prepare(
+        `UPDATE ai_proposals
+         SET status = 'dismissed', updated_at = ?
+         WHERE profile_id = ? AND status = 'pending'`
+      )
+      .run(timestamp, profileId);
   }
 
   private loadCompletionRows(profileId: string): CompletionRow[] {
@@ -478,6 +575,7 @@ export class LearningPathService {
       status: plan.status,
       generatedAt: plan.generatedAt,
       updatedAt,
+      aiAdaptation: plan.aiAdaptation ?? null,
       progress: {
         totalSteps,
         completedSteps,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GoalType, ProficiencyLevel, Specialization } from '../domain/types.js';
+import type { AdaptationMode, GoalType, ProficiencyLevel, Specialization } from '../domain/types.js';
 
 export const SpecializationSchema = z.enum([
   'ml_engineering',
@@ -91,7 +91,35 @@ export const PathRecalculateSchema = z.object({
   expectedRevision: z.coerce.number().int().positive().optional()
 });
 
+export const AdaptationModeSchema = z.enum([
+  'project_first',
+  'background_tailored',
+  'reprioritize_eligible',
+  'time_bounded'
+]) satisfies z.ZodType<AdaptationMode>;
+
+export const AdvisorRequestSchema = z.object({
+  mode: AdaptationModeSchema,
+  hoursPerWeek: z.preprocess(
+    (val) => (val === '' || val === undefined || val === null ? null : val),
+    z.coerce.number().int().min(1, 'Weekly hours must be at least 1').max(40, 'Weekly hours must be 40 or fewer').nullable()
+  ),
+  learnerNote: z.string().trim().max(240, 'Preference note must be 240 characters or fewer').default('')
+});
+
+export const ProposalActionSchema = z.object({
+  proposalId: z.string().trim().min(1, 'Proposal ID is required').max(80),
+  proposalDigest: z.string().trim().min(16, 'Proposal integrity token is required').max(128),
+  expectedRevision: z.coerce.number().int().positive('Path revision must be a positive integer')
+});
+
+export const ProposalDismissSchema = z.object({
+  proposalId: z.string().trim().min(1, 'Proposal ID is required').max(80),
+  proposalDigest: z.string().trim().min(16, 'Proposal integrity token is required').max(128)
+});
+
 export type ProfileUpsertInput = z.infer<typeof ProfileUpsertSchema>;
 export type TargetSkillAddInput = z.infer<typeof TargetSkillAddSchema>;
 export type TargetSkillUpdateInput = z.infer<typeof TargetSkillUpdateSchema>;
 export type StepActionInput = z.infer<typeof StepActionSchema>;
+export type AdvisorRequestInput = z.infer<typeof AdvisorRequestSchema>;
